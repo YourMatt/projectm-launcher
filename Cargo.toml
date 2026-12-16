@@ -1,0 +1,15 @@
+[workspace]
+resolver = "3"
+members = ["crates/projectm-sys", "crates/projectm", "renderer"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+projectm-sys = { path = "crates/projectm-sys" }
+projectm = { path = "crates/projectm" }
+
+[profile.release]
+debug = "line-tables-only"

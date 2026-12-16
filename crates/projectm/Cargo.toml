@@ -1,0 +1,9 @@
+[package]
+name = "projectm"
+description = "Safe libprojectM 4 wrapper shared by the ProjectX renderer and player"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+projectm-sys.workspace = true
