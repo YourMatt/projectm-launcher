@@ -1,12 +1,12 @@
 [package]
-name = "projectx-player"
+name = "projectm-player"
 description = "Fullscreen player: one locked preset with live audio"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "projectx-player"
+name = "projectm-player"
 path = "src/main.rs"
 
 [dependencies]

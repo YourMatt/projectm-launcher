@@ -1,6 +1,6 @@
-//! Safe wrapper around libprojectM 4, shared by the ProjectX renderer and player.
+//! Safe wrapper around libprojectM 4, shared by the ProjectM renderer and player.
 //!
-//! Holds the "exactly one preset" configuration used everywhere in ProjectX: the preset is
+//! Holds the "exactly one preset" configuration used everywhere in ProjectM: the preset is
 //! loaded directly, locked, with hard cuts and timed switching off. libprojectM's core has no
 //! playlist, so nothing else can change the preset.
 

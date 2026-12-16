@@ -18,7 +18,7 @@ static VIRTUAL_NANOS: AtomicI64 = AtomicI64::new(START_NANOS);
 const START_NANOS: i64 = 1_000_000_000_000; // 1000 s after the epoch, like the C++ prototype
 
 /// State of the deterministic stand-in for `std::random_device`.
-static RNG_STATE: AtomicU64 = AtomicU64::new(0x50_52_4f_4a_45_43_54_58); // "PROJECTX"
+static RNG_STATE: AtomicU64 = AtomicU64::new(0x50_52_4f_4a_45_43_54_58); // fixed seed (spells "PROJECTX", the project's first name); kept so clips stay reproducible
 
 /// Moves the virtual clock forward.
 pub fn advance(seconds: f64) {

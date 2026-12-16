@@ -50,7 +50,7 @@ fn capture(source: Option<&str>, shared: &Shared) -> Result<(), String> {
     let spec = Spec { format: Format::F32le, channels: CHANNELS, rate: RATE };
     let bytes = (CHUNK_FRAMES * CHANNELS as usize * 4) as u32;
     let attr = BufferAttr { maxlength: u32::MAX, tlength: u32::MAX, prebuf: u32::MAX, minreq: u32::MAX, fragsize: bytes };
-    let pa = Simple::new(None, "ProjectX Player", Direction::Record, source, "Visualizer input", &spec, None, Some(&attr))
+    let pa = Simple::new(None, "ProjectM Player", Direction::Record, source, "Visualizer input", &spec, None, Some(&attr))
         .map_err(|e| format!("audio source {}: {e}", source.unwrap_or("(default)")))?;
     let mut buf = vec![0u8; bytes as usize];
     loop {

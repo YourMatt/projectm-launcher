@@ -1,12 +1,12 @@
 [package]
-name = "projectx-renderer"
+name = "projectm-renderer"
 description = "Headless preset renderer: preview clip, thumbnail and cost profile for one preset"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "projectx-renderer"
+name = "projectm-renderer"
 path = "src/main.rs"
 
 [dependencies]

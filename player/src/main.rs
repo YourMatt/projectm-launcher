@@ -1,4 +1,4 @@
-//! projectx-player: plays exactly one projectM preset full screen, driven by live audio.
+//! projectm-player: plays exactly one projectM preset full screen, driven by live audio.
 //!
 //! Started by the launcher. Standard input takes commands, one per line:
 //!   load <path>   switch to another preset without restarting
@@ -30,7 +30,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-const APP_ID: &str = "projectx-player";
+const APP_ID: &str = "projectm-player";
 const TOUCH_MOUSE_ID: u32 = u32::MAX; // SDL_TOUCH_MOUSEID: mouse events synthesized from touch
 
 #[derive(Parser, Debug)]
@@ -213,11 +213,11 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
     let display = args.display.clamp(0, displays - 1);
     let centered = 0x2FFF_0000 | display; // SDL_WINDOWPOS_CENTERED_DISPLAY(display)
     let mut builder = if args.windowed {
-        let mut b = video.window("ProjectX Player", 1280, 720);
+        let mut b = video.window("ProjectM Player", 1280, 720);
         b.resizable();
         b
     } else {
-        let mut b = video.window("ProjectX Player", 1280, 720);
+        let mut b = video.window("ProjectM Player", 1280, 720);
         b.fullscreen_desktop();
         b
     };

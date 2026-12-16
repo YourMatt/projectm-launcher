@@ -30,7 +30,7 @@ impl IdleInhibitor {
             .map_err(|e| e.to_string())?;
         if on {
             let cookie: u32 = proxy
-                .call("Inhibit", &("projectx-player", 0u32, "Playing a visualization on AC power", INHIBIT_IDLE))
+                .call("Inhibit", &("projectm-player", 0u32, "Playing a visualization on AC power", INHIBIT_IDLE))
                 .map_err(|e| e.to_string())?;
             self.cookie = Some(cookie);
         } else if let Some(cookie) = self.cookie.take() {

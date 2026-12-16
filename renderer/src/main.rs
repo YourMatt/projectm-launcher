@@ -1,4 +1,4 @@
-//! projectx-renderer: renders one preset offscreen, driven by a WAV file, faster than real time.
+//! projectm-renderer: renders one preset offscreen, driven by a WAV file, faster than real time.
 //!
 //! Produces any of: a preview clip (H.264 MP4 via ffmpeg, video only unless --clip-audio), a
 //! thumbnail (JPEG), and a cost profile (CPU and GPU time per frame). Prints a JSON summary on
@@ -8,8 +8,8 @@
 //! can't take the launcher down. Exit codes: 0 rendered, 3 preset failed to load, 1 other error.
 //!
 //! Examples:
-//!   projectx-renderer --preset P.milk --audio sample-audio.wav --clip P.mp4 --thumb P.jpg
-//!   projectx-renderer --preset P.milk --audio sample-audio.wav --size 2160x1440   (profile only)
+//!   projectm-renderer --preset P.milk --audio sample-audio.wav --clip P.mp4 --thumb P.jpg
+//!   projectm-renderer --preset P.milk --audio sample-audio.wav --size 2160x1440   (profile only)
 
 mod audio;
 mod gpu;

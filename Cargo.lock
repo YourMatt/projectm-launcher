@@ -805,14 +805,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "projectm-sys"
-version = "0.1.0"
-dependencies = [
- "bindgen",
-]
-
-[[package]]
-name = "projectx-player"
+name = "projectm-player"
 version = "0.1.0"
 dependencies = [
  "clap",
@@ -827,7 +820,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "projectx-renderer"
+name = "projectm-renderer"
 version = "0.1.0"
 dependencies = [
  "clap",
@@ -837,6 +830,13 @@ dependencies = [
  "libc",
  "projectm",
  "serde_json",
+]
+
+[[package]]
+name = "projectm-sys"
+version = "0.1.0"
+dependencies = [
+ "bindgen",
 ]
 
 [[package]]
