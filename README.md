@@ -20,6 +20,7 @@ libadwaita launcher.
 | `crates/projectm` | Safe wrapper shared by the renderer and player: one-preset configuration, events, log capture |
 | `renderer` | `projectx-renderer`: renders one preset offscreen to a preview clip, thumbnail and cost profile |
 | `prototypes` | The C++ prototypes the renderer was ported from (reference only, not built by Cargo) |
+| `assets/audio` | `default-preview.wav`: the default preview audio, used unless the user chooses their own clip |
 
 Planned: `launcher` (GTK4 / libadwaita app) and `player` (fullscreen, live audio).
 
