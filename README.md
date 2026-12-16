@@ -39,11 +39,14 @@ Planned: `launcher` (GTK4 / libadwaita app).
 
 ## projectx-renderer
 
-    # preview clip + thumbnail (320x180, 30 fps, 10 s, thumbnail at 5 s)
+    # preview clip + thumbnail (320x180, 30 fps, 10 s, H.264 CRF 30, video only; thumbnail at 5 s)
     projectx-renderer --preset P.milk --audio sample.wav --clip P.mp4 --thumb P.jpg
 
     # cost profile only, at full screen resolution
     projectx-renderer --preset P.milk --audio sample.wav --size 2160x1440
+
+The clip has no audio track: every clip would carry the same preview audio, so the launcher plays
+it alongside the clip. `--clip-audio` adds it (for test reels).
 
 Prints one JSON summary on stdout: status, errors from libprojectM, CPU/GPU/frame time per frame
 (avg, p95, max; first second skipped), estimated fps, average brightness, preset switch requests.

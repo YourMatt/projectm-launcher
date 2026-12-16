@@ -1,7 +1,8 @@
 //! projectx-renderer: renders one preset offscreen, driven by a WAV file, faster than real time.
 //!
-//! Produces any of: a preview clip (H.264 MP4 via ffmpeg), a thumbnail (JPEG), and a cost
-//! profile (CPU and GPU time per frame). Prints a JSON summary on stdout for the launcher.
+//! Produces any of: a preview clip (H.264 MP4 via ffmpeg, video only unless --clip-audio), a
+//! thumbnail (JPEG), and a cost profile (CPU and GPU time per frame). Prints a JSON summary on
+//! stdout for the launcher.
 //!
 //! The launcher runs one renderer process per preset, so a preset that crashes the renderer
 //! can't take the launcher down. Exit codes: 0 rendered, 3 preset failed to load, 1 other error.
@@ -60,8 +61,12 @@ struct Args {
     #[arg(long = "textures", value_name = "DIR")]
     textures: Vec<PathBuf>,
     /// x264 quality for the clip (lower is better and larger)
-    #[arg(long, default_value_t = 26)]
+    #[arg(long, default_value_t = 30)]
     crf: u32,
+    /// Include the audio in the clip. Off by default: every clip would carry the same preview
+    /// audio, so the launcher plays it alongside the clip instead.
+    #[arg(long)]
+    clip_audio: bool,
 }
 
 fn parse_size(s: &str) -> Result<(usize, usize), String> {
@@ -198,13 +203,14 @@ fn run(args: &Args, summary: &mut Value) -> Result<(), Failure> {
             let audio_in = args.audio.to_string_lossy();
             let crf = args.crf.to_string();
             let out = path.to_string_lossy();
-            let mut child = spawn_ffmpeg(
-                args.size,
-                args.fps,
-                &["-i", &audio_in],
-                &["-vf", "vflip", "-c:v", "libx264", "-preset", "veryfast", "-crf", &crf, "-pix_fmt", "yuv420p",
-                  "-c:a", "aac", "-b:a", "96k", "-shortest", "-movflags", "+faststart", &out],
-            )
+            let video = ["-vf", "vflip", "-c:v", "libx264", "-preset", "veryfast", "-crf", &crf, "-pix_fmt", "yuv420p"];
+            let (inputs, mut outputs): (Vec<&str>, Vec<&str>) = if args.clip_audio {
+                (vec!["-i", &audio_in], [&video[..], &["-c:a", "aac", "-b:a", "96k", "-shortest"]].concat())
+            } else {
+                (vec![], [&video[..], &["-an"]].concat())
+            };
+            outputs.extend(["-movflags", "+faststart", &out]);
+            let mut child = spawn_ffmpeg(args.size, args.fps, &inputs, &outputs)
             .map_err(|e| fail(1, format!("starting ffmpeg: {e}")))?;
             let stdin = child.stdin.take().unwrap();
             Some((child, stdin))
