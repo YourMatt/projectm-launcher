@@ -179,6 +179,19 @@ impl ProjectM {
         Ok(pm)
     }
 
+    /// Sets the folders searched (recursively) for textures that presets refer to by name,
+    /// e.g. `sampler_seaweed`. Pass the presets folder: texture images ship alongside presets.
+    /// Reloads all textures, so call it before loading a preset.
+    pub fn set_texture_search_paths(&mut self, paths: &[&Path]) -> Result<(), Error> {
+        let owned = paths
+            .iter()
+            .map(|p| CString::new(p.as_os_str().as_encoded_bytes()).map_err(|_| Error::BadPath))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut ptrs: Vec<*const std::ffi::c_char> = owned.iter().map(|c| c.as_ptr()).collect();
+        unsafe { sys::projectm_set_texture_search_paths(self.handle, ptrs.as_mut_ptr(), ptrs.len()) };
+        Ok(())
+    }
+
     /// Loads a preset file immediately (no blend from the previous one).
     /// A failure is reported as [`Event::PresetFailed`] by [`take_events`](Self::take_events).
     pub fn load_preset(&mut self, path: &Path) -> Result<(), Error> {

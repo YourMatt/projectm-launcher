@@ -55,6 +55,10 @@ struct Args {
     /// Per-vertex mesh size, WIDTHxHEIGHT
     #[arg(long, default_value = "48x36", value_parser = parse_size)]
     mesh: (usize, usize),
+    /// Folder to search (recursively) for textures presets use by name; pass the presets folder.
+    /// Repeatable.
+    #[arg(long = "textures", value_name = "DIR")]
+    textures: Vec<PathBuf>,
     /// x264 quality for the clip (lower is better and larger)
     #[arg(long, default_value_t = 26)]
     crf: u32,
@@ -177,6 +181,10 @@ fn run(args: &Args, summary: &mut Value) -> Result<(), Failure> {
     let t0 = Instant::now();
     // SAFETY: gpu's context is current on this thread and outlives `pm` (dropped first, below).
     let mut pm = unsafe { projectm::ProjectM::new(&settings) }.map_err(|e| fail(1, e.to_string()))?;
+    if !args.textures.is_empty() {
+        let dirs: Vec<&std::path::Path> = args.textures.iter().map(|p| p.as_path()).collect();
+        pm.set_texture_search_paths(&dirs).map_err(|e| fail(1, e.to_string()))?;
+    }
     pm.load_preset(&args.preset).map_err(|e| fail(3, e.to_string()))?;
 
     let fps = args.fps as f64;

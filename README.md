@@ -60,13 +60,16 @@ reading after each frame, which holds the image before the preset's final compos
 
 ## projectx-player
 
-    projectx-player --preset P.milk [--source alsa_input....] [--scale 0.5] [--ui-scale 2]
+    projectx-player --preset P.milk --textures PRESETS_DIR [--source alsa_input....] [--scale 0.5] [--ui-scale 2]
 
 Plays exactly one preset full screen (native Wayland), driven by live audio from a PulseAudio
 source (default source if `--source` is omitted). Commands on stdin: `load <path>` switches
 preset without restarting, `quit` closes. Events on stdout, one JSON object per line: `started`,
 `first_frame`, `preset_loaded`, `preset_failed`, `stats` (every 5 s), `paused`, `resumed`,
 `inhibit`, `window`, `tap`, `closed`.
+
+`--textures` (also on the renderer) is the folder searched recursively for texture images that
+presets use by name; pass the presets folder.
 
 Touch: tap shows a bar at the top with a close button. Keyboard: Esc or Q closes.
 It stops rendering while hidden or unfocused (unless a second display is connected), and keeps the

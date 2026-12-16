@@ -48,6 +48,10 @@ struct Args {
     /// Per-vertex mesh size, WIDTHxHEIGHT
     #[arg(long, default_value = "48x36", value_parser = parse_size)]
     mesh: (usize, usize),
+    /// Folder to search (recursively) for textures presets use by name; pass the presets folder.
+    /// Repeatable.
+    #[arg(long = "textures", value_name = "DIR")]
+    textures: Vec<PathBuf>,
     /// Render resolution relative to the screen (e.g. 0.5 renders at half size and scales up)
     #[arg(long, default_value_t = 1.0)]
     scale: f32,
@@ -240,6 +244,10 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
     let settings = projectm::Settings { width: rsize.0, height: rsize.1, fps: args.fps as i32, mesh: args.mesh, ..Default::default() };
     // SAFETY: the GL context is current on this thread and outlives `pm` (dropped before it).
     let mut pm = unsafe { projectm::ProjectM::new(&settings) }.map_err(|e| e.to_string())?;
+    if !args.textures.is_empty() {
+        let dirs: Vec<&std::path::Path> = args.textures.iter().map(|p| p.as_path()).collect();
+        pm.set_texture_search_paths(&dirs).map_err(|e| e.to_string())?;
+    }
     pm.load_preset(&args.preset).map_err(|e| e.to_string())?;
     let mut target = if args.scale < 0.999 { Some(ScaledTarget::new(&gl, rsize.0 as i32, rsize.1 as i32)?) } else { None };
     let overlay = overlay::Overlay::new(&gl)?;
