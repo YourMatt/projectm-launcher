@@ -33,7 +33,7 @@ struct Args {
     /// WAV file that drives the visualization (any sample rate; mono or stereo)
     #[arg(long)]
     audio: PathBuf,
-    /// Write a preview clip (MP4, H.264 + AAC) here
+    /// Write a preview clip (MP4, H.264; video only unless --clip-audio) here
     #[arg(long)]
     clip: Option<PathBuf>,
     /// Write a thumbnail (JPEG) here
@@ -43,7 +43,7 @@ struct Args {
     #[arg(long, default_value_t = 5.0)]
     thumb_at: f64,
     /// Render size, WIDTHxHEIGHT
-    #[arg(long, default_value = "320x180", value_parser = parse_size)]
+    #[arg(long, default_value = "600x400", value_parser = parse_size)]
     size: (usize, usize),
     #[arg(long, default_value_t = 30)]
     fps: i32,

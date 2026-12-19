@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/projectm-sys", "crates/projectm", "renderer", "player"]
+members = ["crates/projectm-sys", "crates/projectm", "crates/inventory", "renderer", "player"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,6 +10,7 @@ publish = false
 [workspace.dependencies]
 projectm-sys = { path = "crates/projectm-sys" }
 projectm = { path = "crates/projectm" }
+projectm-inventory = { path = "crates/inventory" }
 
 [profile.release]
 debug = "line-tables-only"
