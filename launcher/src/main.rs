@@ -4,6 +4,7 @@ mod audio;
 mod estimate;
 mod gradient_label;
 mod onboarding;
+mod scroller;
 
 use adw::prelude::*;
 use gtk::{gdk, glib};

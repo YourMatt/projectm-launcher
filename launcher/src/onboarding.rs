@@ -3,6 +3,7 @@
 use crate::audio;
 use crate::estimate::{self, Estimate, thousands};
 use crate::gradient_label::GradientLabel;
+use crate::scroller::scroller;
 use adw::prelude::*;
 use gtk::{gio, glib};
 use projectm_inventory::Count;
@@ -33,11 +34,9 @@ pub fn screen() -> gtk::Widget {
     header.append(&title);
 
     let setup = Setup::new();
-    let content = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .vexpand(true)
-        .child(&adw::Clamp::builder().maximum_size(960).tightening_threshold(960).child(&setup.content()).build())
-        .build();
+    let content = scroller(
+        &adw::Clamp::builder().maximum_size(960).tightening_threshold(960).child(&setup.content()).build(),
+    );
 
     let screen = gtk::Box::builder().orientation(gtk::Orientation::Vertical).css_classes(["screen"]).build();
     screen.append(&header);
