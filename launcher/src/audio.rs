@@ -2,6 +2,7 @@
 
 use gtk::{gio, glib};
 use std::ffi::OsStr;
+use std::{fs, io};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -29,6 +30,22 @@ pub fn play(file: &Path) -> Result<gio::Subprocess, glib::Error> {
     gio::Subprocess::newv(&args, gio::SubprocessFlags::STDOUT_SILENCE | gio::SubprocessFlags::STDERR_SILENCE)
 }
 
+/// Writes the first [`PREVIEW_SECONDS`] of a clip, repeated if it is shorter, as the WAV file the
+/// renderer reads.
+pub fn convert(clip: &Path, wav: &Path) -> io::Result<()> {
+    let unfinished = wav.with_extension("new.wav");
+    let status = Command::new("ffmpeg")
+        .args(["-v", "quiet", "-nostdin", "-y", "-stream_loop", "-1", "-i"])
+        .arg(clip)
+        .args(["-map", "0:a:0", "-t", &PREVIEW_SECONDS.to_string(), "-ac", "2", "-c:a", "pcm_s16le"])
+        .arg(&unfinished)
+        .status()?;
+    if !status.success() {
+        return Err(io::Error::other(format!("{} can’t be converted", clip.display())));
+    }
+    fs::rename(&unfinished, wav)
+}
+
 /// Decodes the start of a clip and returns how many seconds there are, up to [`PREVIEW_SECONDS`].
 /// `None` if it can't be read or has no audio. Takes a moment, so don't call it on the UI thread.
 pub fn decodable_seconds(file: &Path) -> Option<f64> {
@@ -47,6 +64,24 @@ pub fn decodable_seconds(file: &Path) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn converts_and_repeats_clips() {
+        let dir = std::env::temp_dir().join(format!("projectm-launcher-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (short, wav) = (dir.join("short.ogg"), dir.join("preview-audio.wav"));
+        let made = Command::new("ffmpeg")
+            .args(["-v", "quiet", "-y", "-f", "lavfi", "-i", "sine=d=3"])
+            .arg(&short)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        convert(&short, &wav).unwrap();
+        let seconds = decodable_seconds(&wav).unwrap();
+        assert!((seconds - PREVIEW_SECONDS).abs() < 0.1, "{seconds}");
+        assert!(convert(&dir.join("missing.ogg"), &wav).is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn checks_clips() {

@@ -2,7 +2,8 @@
 //!
 //! Produces any of: a preview clip (H.264 MP4 via ffmpeg, video only unless --clip-audio), a
 //! thumbnail (JPEG), and a cost profile (CPU and GPU time per frame). Prints a JSON summary on
-//! stdout for the launcher.
+//! stdout for the launcher. Before it, while the clip is still rendering, a line
+//! `{"thumb_ready":"P.jpg"}` as soon as the thumbnail is written.
 //!
 //! The launcher runs one renderer process per preset, so a preset that crashes the renderer
 //! can't take the launcher down. Exit codes: 0 rendered, 3 preset failed to load, 1 other error.
@@ -22,6 +23,7 @@ use std::io::Write;
 use std::os::fd::FromRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitCode, Stdio};
+use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
 #[derive(Parser, Debug)]
@@ -130,7 +132,7 @@ fn fail(code: u8, message: impl Into<String>) -> Failure {
 
 fn main() -> ExitCode {
     // libprojectM or the GL driver may print to stdout; keep stdout for the JSON summary only.
-    let json_out = unsafe {
+    let mut json_out = unsafe {
         let fd = libc::dup(1);
         libc::dup2(2, 1);
         File::from_raw_fd(fd)
@@ -145,7 +147,7 @@ fn main() -> ExitCode {
         "seconds": args.seconds,
     });
 
-    let result = run(&args, &mut summary);
+    let result = run(&args, &mut summary, &json_out);
     let mut errors: Vec<String> = Vec::new();
     for (level, message) in projectm::take_logs() {
         if level >= projectm::LogLevel::Error && !errors.contains(&message) {
@@ -165,12 +167,28 @@ fn main() -> ExitCode {
             f.code
         }
     };
-    let mut out = json_out;
-    let _ = writeln!(out, "{summary}");
+    let _ = writeln!(json_out, "{summary}");
     ExitCode::from(code)
 }
 
-fn run(args: &Args, summary: &mut Value) -> Result<(), Failure> {
+fn run(args: &Args, summary: &mut Value, json_out: &File) -> Result<(), Failure> {
+    let mut thumbnail = None;
+    let result = render(args, summary, json_out, &mut thumbnail);
+    // Always waits for the thumbnail: nothing may be written after the summary.
+    let written = thumbnail.map_or(Ok(()), |t| t.join().unwrap_or_else(|_| Err("writing the thumbnail panicked".into())));
+    let result = result.and(written.map_err(|e| fail(1, e)));
+    if result.is_err()
+        && let Some(path) = &args.thumb
+    {
+        let _ = std::fs::remove_file(path);
+    }
+    result
+}
+
+/// The thumbnail being written in the background.
+type Thumbnail = JoinHandle<Result<(), String>>;
+
+fn render(args: &Args, summary: &mut Value, json_out: &File, thumbnail: &mut Option<Thumbnail>) -> Result<(), Failure> {
     if !args.preset.is_file() {
         return Err(fail(3, format!("preset not found: {}", args.preset.display())));
     }
@@ -219,7 +237,6 @@ fn run(args: &Args, summary: &mut Value) -> Result<(), Failure> {
     };
 
     let mut pixels = vec![0u8; if need_pixels { w * h * 4 } else { 0 }];
-    let mut thumb_pixels: Option<Vec<u8>> = None;
     let (mut cpu_ms, mut gpu_ms, mut frame_ms, mut luma) = (vec![], vec![], vec![], vec![]);
     let (mut render_s, mut switch_requests) = (0.0, 0u32);
     let mut audio_pos = 0usize;
@@ -284,8 +301,17 @@ fn run(args: &Args, summary: &mut Value) -> Result<(), Failure> {
                     return Err(fail(1, format!("ffmpeg stopped while encoding ({status}): {e}")));
                 }
             }
-            if f == thumb_frame && args.thumb.is_some() {
-                thumb_pixels = Some(pixels.clone());
+            if f == thumb_frame
+                && let Some(path) = &args.thumb
+            {
+                let mut out = json_out.try_clone().map_err(|e| fail(1, format!("stdout: {e}")))?;
+                let (path, size, fps, pixels) = (path.clone(), args.size, args.fps, pixels.clone());
+                // In the background, so the clip goes on meanwhile.
+                *thumbnail = Some(thread::spawn(move || {
+                    write_thumbnail(&path, size, fps, &pixels)?;
+                    let _ = writeln!(out, "{}", json!({ "thumb_ready": path }));
+                    Ok(())
+                }));
             }
         }
     }
@@ -297,9 +323,6 @@ fn run(args: &Args, summary: &mut Value) -> Result<(), Failure> {
         if !status.success() {
             return Err(fail(1, format!("ffmpeg failed encoding the clip ({status})")));
         }
-    }
-    if let (Some(path), Some(px)) = (&args.thumb, thumb_pixels) {
-        write_thumbnail(path, args.size, args.fps, &px).map_err(|e| fail(1, e))?;
     }
 
     let r2 = |x: f64| (x * 100.0).round() / 100.0;

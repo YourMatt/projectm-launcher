@@ -117,6 +117,9 @@ const PRESET_COLUMNS: &str = "
     LEFT JOIN previews v ON v.preset_id = p.id
     LEFT JOIN profiles r ON r.preset_id = p.id";
 
+/// Presets to time before their average says more than an estimate made in advance.
+const MIN_TIMED: i64 = 5;
+
 pub struct Inventory {
     db: Connection,
     data_dir: PathBuf,
@@ -276,6 +279,33 @@ impl Inventory {
         Ok(())
     }
 
+    /// Throws a run away: deletes the previews, profiles and scores it made, and the run itself, so
+    /// that the next run starts from scratch. Until a run has finished, that is all of them. The
+    /// presets and settings stay. If a file can't be deleted, all records are kept so that it can be
+    /// tried again.
+    ///
+    /// Nothing may be rendering or recording for this run any more.
+    pub fn cancel_run(&mut self, run: Run) -> Result<()> {
+        let since = if self.has_finished_run()? { run.started_at } else { i64::MIN };
+        let previews_dir = self.previews_dir.clone();
+        let tx = self.write()?;
+        let files: Vec<(String, String)> = tx
+            .prepare("SELECT clip, thumb FROM previews WHERE clip IS NOT NULL AND rendered_at >= ?")?
+            .query_map([since], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        remove_files(files.iter().flat_map(|(clip, thumb)| [previews_dir.join(clip), previews_dir.join(thumb)]))?;
+        // What an interrupted render left behind.
+        let entries = fs::read_dir(&previews_dir).map_err(io_error(&previews_dir))?.flatten().map(|e| e.path());
+        remove_files(entries.filter(|path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            name.ends_with(".new.mp4") || name.ends_with(".new.jpg")
+        }))?;
+        tx.execute("DELETE FROM previews WHERE rendered_at >= ?", [since])?;
+        tx.execute("DELETE FROM profiles WHERE profiled_at >= ?", [since])?;
+        tx.execute("DELETE FROM runs WHERE id = ?", [run.id])?;
+        Ok(tx.commit()?)
+    }
+
     /// Whether the initial inventory has ever finished, i.e. onboarding is complete.
     pub fn has_finished_run(&self) -> Result<bool> {
         Ok(self.db.query_row("SELECT EXISTS (SELECT 1 FROM runs WHERE finished_at IS NOT NULL)", [], |r| r.get(0))?)
@@ -333,7 +363,7 @@ impl Inventory {
             total: total as u64,
             done: done as u64,
             bytes_written: bytes as u64,
-            seconds_per_preset: average.filter(|_| timed == 50),
+            seconds_per_preset: average.filter(|_| timed >= MIN_TIMED),
         })
     }
 
@@ -489,6 +519,17 @@ impl Inventory {
             "WHERE p.active AND p.last_launched_at IS NOT NULL ORDER BY p.last_launched_at DESC, p.id LIMIT ?",
             [limit],
         )
+    }
+
+    /// How many active presets have been through the inventory, and the size of their clips and
+    /// thumbnails.
+    pub fn preview_totals(&self) -> Result<(u64, u64)> {
+        Ok(self.db.query_row(
+            "SELECT count(*), coalesce(sum(v.clip_bytes + v.thumb_bytes), 0)
+             FROM presets p JOIN previews v ON v.preset_id = p.id WHERE p.active",
+            [],
+            |r| Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64)),
+        )?)
     }
 
     /// Active presets whose inventory steps are all recorded, most recent first.

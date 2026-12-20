@@ -1,12 +1,12 @@
 //! First-time setup: the presets folder, how previews are made, and what that will take.
 
 use crate::audio;
-use crate::estimate::{self, Estimate, thousands};
-use crate::gradient_label::GradientLabel;
-use crate::scroller::scroller;
+use crate::estimate::{self, Estimate, counted, thousands};
+use crate::storage::{data_dir, free_space};
+use crate::widgets::{self, *};
 use adw::prelude::*;
 use gtk::{gio, glib};
-use projectm_inventory::Count;
+use projectm_inventory::{Count, Error, Inventory, Settings};
 use std::cell::{Cell, RefCell};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -20,29 +20,14 @@ const AUDIO_HINT: &str = "Drives every preview. Not used for live playback.";
 const SIZE_HINT: &str =
     "Defines the fidelity of the previews in the launcher. This does not affect playback resolution.";
 
-macro_rules! icon {
-    ($name:literal, $size:literal) => {
-        icon(include_bytes!(concat!("../icons/", $name, ".svg")), $size)
-    };
-}
-
-pub fn screen() -> gtk::Widget {
-    let title = GradientLabel::new("ProjectM Launcher");
-    title.add_css_class("app-name");
-
-    let header = gtk::Box::builder().css_classes(["app-header"]).build();
-    header.append(&title);
-
-    let setup = Setup::new();
-    let content = scroller(
-        &adw::Clamp::builder().maximum_size(960).tightening_threshold(960).child(&setup.content()).build(),
-    );
-
-    let screen = gtk::Box::builder().orientation(gtk::Orientation::Vertical).css_classes(["screen"]).build();
-    screen.append(&header);
-    screen.append(&content);
+/// The setup screen, filled in with the saved settings. `started` is called once the settings are
+/// saved and an inventory run has begun.
+pub fn screen(started: impl Fn() + 'static) -> Result<gtk::Widget, Error> {
+    let inventory = Inventory::open(&data_dir())?;
+    let setup = Setup::new(inventory.settings()?, inventory.custom_audio_file(), Box::new(started));
+    let screen = widgets::screen(None, &setup.content());
     setup.start_updating(&screen);
-    screen.upcast()
+    Ok(screen.upcast())
 }
 
 /// What is known about the chosen folder.
@@ -53,6 +38,12 @@ enum Folder {
 }
 
 struct Setup {
+    started: Box<dyn Fn()>,
+    starting: Cell<bool>,
+    /// Where the user's own clip is kept for the renderer.
+    custom_audio: PathBuf,
+    /// The name of the user's own clip; `None` for the default track.
+    chosen_audio: RefCell<Option<String>>,
     folder: RefCell<PathBuf>,
     folder_state: RefCell<Folder>,
     /// Goes up with every folder change, so that a slow count of an earlier folder is ignored.
@@ -84,12 +75,15 @@ struct Setup {
 }
 
 impl Setup {
-    fn new() -> Rc<Self> {
+    fn new(settings: Settings, custom_audio: PathBuf, started: Box<dyn Fn()>) -> Rc<Self> {
+        let chosen_audio = settings.preview_audio.filter(|_| custom_audio.exists());
         let this = Rc::new(Self {
-            folder: RefCell::new(DEFAULT_FOLDER.into()),
+            started,
+            starting: Cell::new(false),
+            folder: RefCell::new(settings.presets_folder.clone()),
             folder_state: RefCell::new(Folder::Counting),
             folder_changes: Cell::new(0),
-            audio: RefCell::new(audio::default_track()),
+            audio: RefCell::new(if chosen_audio.is_some() { custom_audio.clone() } else { audio::default_track() }),
             checking_audio: Cell::new(false),
             player: RefCell::new(None),
             badge: label("", "badge"),
@@ -97,7 +91,7 @@ impl Setup {
             folder_path: label("", "field-text"),
             change_folder: button("Change…", 101),
             audio_text: text(AUDIO_HINT, "card-text"),
-            audio_name: label("Default track", "field-text"),
+            audio_name: label(chosen_audio.as_deref().unwrap_or("Default track"), "field-text"),
             play: button("", 43),
             choose_audio: button("Choose file…", 117),
             size_text: text(SIZE_HINT, "card-text"),
@@ -111,14 +105,16 @@ impl Setup {
             meter: gtk::ProgressBar::builder().css_classes(["meter"]).build(),
             meter_text: text("", "note"),
             start: button("Start", 280),
+            custom_audio,
+            chosen_audio: RefCell::new(chosen_audio),
         });
         this.folder_path.set_ellipsize(gtk::pango::EllipsizeMode::Start);
         this.audio_name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         this.start.add_css_class("start");
         this.show_playing(false);
         this.connect();
-        this.set_size(DEFAULT_SIZE);
-        this.set_folder(DEFAULT_FOLDER.into());
+        this.set_size(settings.preview_size);
+        this.set_folder(settings.presets_folder);
         this
     }
 
@@ -127,35 +123,35 @@ impl Setup {
     fn content(&self) -> gtk::Box {
         let content = column(28, "setup");
 
-        let introduction = column(8, "introduction");
-        introduction.append(&label("FIRST-TIME SETUP", "eyebrow"));
-        introduction.append(&label("Welcome", "welcome"));
-        introduction.append(&text(
-            "Choose your presets and how their previews are made. Previews are analyzed for intensity and \
-             performance, which will enable filtering in the launcher.",
-            "lead",
-        ));
+        let introduction = introduction(
+            &label("Welcome", "welcome"),
+            &text(
+                "Choose your presets and how their previews are made. Previews are analyzed for intensity and \
+                 performance, which will enable filtering in the launcher.",
+                "lead",
+            ),
+        );
         content.append(&introduction);
 
         let card = column(0, "card");
-        let heading = heading(
+        let folder_heading = heading(
             icon!("folder", 23),
             "Presets folder",
-            &text("Where the launcher looks for presets, including subfolders.", "card-text"),
+            Some(&text("Where the launcher looks for presets, including subfolders.", "card-text")),
         );
         self.badge.set_valign(gtk::Align::Center);
-        heading.append(&self.badge);
-        card.append(&heading);
+        folder_heading.append(&self.badge);
+        card.append(&folder_heading);
         card.append(&divider());
         let path = field(icon!("folder-small", 17), &self.folder_path);
         card.append(&setting("Location", &self.folder_text, 9, &[path.upcast_ref(), self.change_folder.upcast_ref()]));
         content.append(&card);
 
         let card = column(0, "card");
-        card.append(&self::heading(
+        card.append(&heading(
             icon!("wave", 23),
             "Previews",
-            &text("Each preset gets a 10-second preview clip and a thumbnail.", "card-text"),
+            Some(&text("Each preset gets a 10-second preview clip and a thumbnail.", "card-text")),
         ));
         card.append(&divider());
         let track = field(icon!("file", 17), &self.audio_name);
@@ -182,17 +178,10 @@ impl Setup {
         content.append(&card);
 
         let card = column(0, "card");
-        card.append(&self::heading(icon!("clock", 23), "Estimate", &self.estimate_text));
+        card.append(&heading(icon!("clock", 23), "Estimate", Some(&self.estimate_text)));
         card.append(&divider());
-        let stats = gtk::Box::builder().spacing(13).homogeneous(true).css_classes(["stats"]).build();
-        for stat in [&self.time, &self.disk, &self.free] {
-            stats.append(&stat.widget);
-        }
-        card.append(&stats);
-        let meter = column(8, "meter-area");
-        meter.append(&self.meter);
-        meter.append(&self.meter_text);
-        card.append(&meter);
+        card.append(&stats(&[&self.time, &self.disk, &self.free]));
+        card.append(&meter(&self.meter, &self.meter_text));
         content.append(&card);
 
         self.start.set_halign(gtk::Align::Center);
@@ -203,7 +192,11 @@ impl Setup {
     // ---- Behavior ----
 
     fn connect(self: &Rc<Self>) {
-        // TODO: `start` saves the settings and opens the progress screen, once there is one.
+        self.start.connect_clicked(glib::clone!(
+            #[weak(rename_to = this)]
+            self,
+            move |_| this.start_inventory()
+        ));
         self.change_folder.connect_clicked(glib::clone!(
             #[weak(rename_to = this)]
             self,
@@ -261,6 +254,49 @@ impl Setup {
             if let Some(timer) = timer.take() {
                 timer.remove();
             }
+        });
+    }
+
+    /// Saves the choices and begins a run.
+    fn start_inventory(self: &Rc<Self>) {
+        let Some(preview_size) = self.size() else { return };
+        self.stop_playing();
+        self.starting.set(true);
+        self.start.set_sensitive(false);
+        self.start.set_label("Starting…");
+
+        let folder = self.folder.borrow().clone();
+        let audio = self.audio.borrow().clone();
+        let chosen_audio = self.chosen_audio.borrow().clone();
+        let custom_audio = self.custom_audio.clone();
+        let this = self.clone();
+        glib::spawn_future_local(async move {
+            let result = gio::spawn_blocking(move || -> Result<(), String> {
+                let text = |e: Error| e.to_string();
+                let mut inventory = Inventory::open(&data_dir()).map_err(text)?;
+                if chosen_audio.is_some() && audio != custom_audio {
+                    audio::convert(&audio, &custom_audio).map_err(|e| e.to_string())?;
+                }
+                let saved = inventory.settings().map_err(text)?;
+                inventory
+                    .save_settings(&Settings {
+                        presets_folder: folder,
+                        preview_audio: chosen_audio,
+                        preview_size,
+                        ..saved
+                    })
+                    .map_err(text)?;
+                inventory.start_run().map(drop).map_err(text)
+            });
+            let problem = match result.await {
+                Ok(Ok(())) => return (this.started)(),
+                Ok(Err(e)) => e,
+                Err(_) => "unexpected error".into(),
+            };
+            this.starting.set(false);
+            this.start.set_label("Start");
+            this.update();
+            say(&this.meter_text, &format!("Building the previews couldn’t be started: {problem}"), true);
         });
     }
 
@@ -343,6 +379,7 @@ impl Setup {
         match seconds {
             Some(seconds) => {
                 self.audio.replace(path);
+                self.chosen_audio.replace(Some(name.clone()));
                 self.audio_name.set_label(&name);
                 self.audio_name.set_tooltip_text(Some(&name));
                 // Resampling can drop a few samples from a clip of exactly the full length.
@@ -444,7 +481,7 @@ impl Setup {
         };
 
         let fits = self.update_estimate(count, size);
-        self.start.set_sensitive(fits && !self.checking_audio.get());
+        self.start.set_sensitive(fits && !self.checking_audio.get() && !self.starting.get());
     }
 
     /// Returns whether there is an estimate and the previews fit on the drive.
@@ -510,39 +547,7 @@ impl Setup {
     }
 }
 
-/// One of the figures in the estimate.
-struct Stat {
-    widget: gtk::Box,
-    value: gtk::Label,
-    note: gtk::Label,
-}
-
-impl Stat {
-    fn new(name: &str, accent: bool) -> Self {
-        let widget = column(4, "stat");
-        let value = label("—", "stat-value");
-        set_class(&value, "accent", accent);
-        let note = text("", "note");
-        widget.append(&value);
-        widget.append(&label(name, "stat-name"));
-        widget.append(&note);
-        Self { widget, value, note }
-    }
-}
-
 // ---- Values ----
-
-/// The app's data folder. Previews go here rather than to a cache folder, which may be cleared.
-fn data_dir() -> PathBuf {
-    glib::user_data_dir().join("projectm-launcher")
-}
-
-/// Free space on the drive a folder is on, or will be on once it is created.
-fn free_space(folder: &Path) -> Option<f64> {
-    let existing = folder.ancestors().find(|p| p.exists())?;
-    let info = gio::File::for_path(existing).query_filesystem_info("filesystem::free", gio::Cancellable::NONE).ok()?;
-    info.has_attribute("filesystem::free").then(|| info.attribute_uint64("filesystem::free") as f64)
-}
 
 fn entry_value(entry: &gtk::Entry) -> Option<u32> {
     entry.text().trim().parse().ok()
@@ -561,45 +566,7 @@ fn round_up_to_even(entry: &gtk::Entry) {
     }
 }
 
-/// "1 preset", "13,984 presets".
-fn counted(n: u64, noun: &str) -> String {
-    format!("{} {noun}{}", thousands(n), if n == 1 { "" } else { "s" })
-}
-
 // ---- Widgets ----
-
-fn say(label: &gtk::Label, text: &str, problem: bool) {
-    label.set_label(text);
-    set_class(label, "problem", problem);
-}
-
-fn set_class(widget: &impl IsA<gtk::Widget>, class: &str, on: bool) {
-    if on {
-        widget.add_css_class(class);
-    } else {
-        widget.remove_css_class(class);
-    }
-}
-
-fn column(spacing: i32, class: &str) -> gtk::Box {
-    gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(spacing).css_classes([class]).build()
-}
-
-/// A label on one line.
-fn label(text: &str, class: &str) -> gtk::Label {
-    gtk::Label::builder().label(text).xalign(0.0).css_classes([class]).build()
-}
-
-/// A label that wraps.
-fn text(text: &str, class: &str) -> gtk::Label {
-    let label = label(text, class);
-    label.set_wrap(true);
-    label
-}
-
-fn button(label: &str, width: i32) -> gtk::Button {
-    gtk::Button::builder().label(label).width_request(width).valign(gtk::Align::Center).css_classes(["raised"]).build()
-}
 
 fn size_entry(name: &str) -> gtk::Entry {
     let entry = gtk::Entry::builder()
@@ -614,35 +581,6 @@ fn size_entry(name: &str) -> gtk::Entry {
         .build();
     entry.update_property(&[gtk::accessible::Property::Label(name)]);
     entry
-}
-
-fn icon(svg: &'static [u8], size: i32) -> gtk::Image {
-    let image = gtk::Image::from_gicon(&gio::BytesIcon::new(&glib::Bytes::from_static(svg)));
-    image.set_pixel_size(size);
-    image.set_accessible_role(gtk::AccessibleRole::Presentation);
-    image
-}
-
-fn divider() -> gtk::Box {
-    gtk::Box::builder().css_classes(["divider"]).build()
-}
-
-/// A card's heading, with room for something at its end.
-fn heading(icon: gtk::Image, title: &str, description: &gtk::Label) -> gtk::Box {
-    let well = gtk::Box::builder().valign(gtk::Align::Center).hexpand(false).css_classes(["icon-well"]).build();
-    icon.set_hexpand(true);
-    well.append(&icon);
-
-    let copy = column(2, "copy");
-    copy.set_hexpand(true);
-    copy.set_valign(gtk::Align::Center);
-    copy.append(&label(title, "card-title"));
-    copy.append(description);
-
-    let heading = gtk::Box::builder().spacing(15).css_classes(["card-heading"]).build();
-    heading.append(&well);
-    heading.append(&copy);
-    heading
 }
 
 /// A value shown in a recessed field. The user changes it with the button next to it.
@@ -686,15 +624,5 @@ mod tests {
             Some(3600),
             None
         ]);
-    }
-
-    #[test]
-    fn counts_read_naturally() {
-        assert_eq!([0, 1, 13_984].map(|n| counted(n, "preset")), ["0 presets", "1 preset", "13,984 presets"]);
-    }
-
-    #[test]
-    fn free_space_of_a_folder_not_created_yet() {
-        assert!(free_space(Path::new("/nonexistent/folder")).unwrap() > 0.0);
     }
 }

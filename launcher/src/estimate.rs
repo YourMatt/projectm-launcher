@@ -73,21 +73,32 @@ pub fn size(bytes: f64) -> String {
     }
 }
 
-/// When something ends: "at 7:11am", "tomorrow at 7:11am", "Thursday at 7:11am", or
+/// When something ends: "at 7:11am" (today), "tomorrow at 7:11am", "Thursday at 7:11am", or
 /// "January 22 at 7:11am" once the day of the week would be ambiguous.
 pub fn finish(now: &glib::DateTime, seconds: f64) -> Option<String> {
-    let end = now.add_seconds(seconds).ok()?;
+    let moment = moment(now, &now.add_seconds(seconds).ok()?)?;
+    Some(moment.strip_prefix("today ").map(Into::into).unwrap_or(moment))
+}
+
+/// "today at 7:11am", and likewise for other days in the past or future.
+pub fn moment(now: &glib::DateTime, time: &glib::DateTime) -> Option<String> {
     let midnight = |t: &glib::DateTime| glib::DateTime::from_utc(t.year(), t.month(), t.day_of_month(), 0, 0, 0.0).ok();
-    let days = midnight(&end)?.difference(&midnight(now)?).as_days();
-    let hour = (end.hour() + 11) % 12 + 1;
-    let time = format!("at {hour}:{:02}{}", end.minute(), if end.hour() < 12 { "am" } else { "pm" });
+    let days = midnight(time)?.difference(&midnight(now)?).as_days();
     let day = match days {
-        0 => return Some(time),
+        0 => "today".into(),
         1 => "tomorrow".into(),
-        2..=6 => end.format("%A").ok()?,
-        _ => end.format("%B %-e").ok()?,
+        -1 => "yesterday".into(),
+        -6..=6 => time.format("%A").ok()?,
+        _ => time.format("%B %-e").ok()?,
     };
-    Some(format!("{day} {time}"))
+    let hour = (time.hour() + 11) % 12 + 1;
+    Some(format!("{day} at {hour}:{:02}{}", time.minute(), if time.hour() < 12 { "am" } else { "pm" }))
+}
+
+/// Makes the first letter a capital.
+pub fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or(String::new(), |first| first.to_uppercase().chain(chars).collect())
 }
 
 /// "13,984".
@@ -103,9 +114,19 @@ pub fn thousands(n: u64) -> String {
     out
 }
 
+/// "1 preset", "13,984 presets".
+pub fn counted(n: u64, noun: &str) -> String {
+    format!("{} {noun}{}", thousands(n), if n == 1 { "" } else { "s" })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn counts_read_naturally() {
+        assert_eq!([0, 1, 13_984].map(|n| counted(n, "preset")), ["0 presets", "1 preset", "13,984 presets"]);
+    }
 
     #[test]
     fn matches_the_measurements() {
@@ -145,5 +166,10 @@ mod tests {
         assert_eq!(at(28.0), "tomorrow at 1:05pm");
         assert_eq!(at(48.0), "Monday at 9:05am");
         assert_eq!(at(24.0 * 14.0), "January 2 at 9:05am");
+        let past = |hours: f64| moment(&now, &now.add_seconds(-hours * 3600.0).unwrap()).unwrap();
+        assert_eq!(past(1.0), "today at 8:05am");
+        assert_eq!(past(10.0), "yesterday at 11:05pm");
+        assert_eq!(past(48.0), "Thursday at 9:05am");
+        assert_eq!(capitalized("tomorrow"), "Tomorrow");
     }
 }

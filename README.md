@@ -10,8 +10,8 @@ The full specification is the "ProjectM Launcher" Figma spec.
 ## Status
 
 Early development. Built so far: the headless preset renderer, a player prototype, the inventory
-database, and the launcher's onboarding setup screen (its Start button isn't connected yet). Next:
-the onboarding progress screen, which runs the inventory.
+database, and the launcher's onboarding: the setup screen, and the progress screen that runs the
+inventory. Next: the preset browser, which takes over when the inventory is done.
 
 ## Layout
 
@@ -51,6 +51,8 @@ it alongside the clip. `--clip-audio` adds it (for test reels).
 
 Prints one JSON summary on stdout: status, errors from libprojectM, CPU/GPU/frame time per frame
 (avg, p95, max; first second skipped), estimated fps, average brightness, preset switch requests.
+With `--thumb`, a line `{"thumb_ready":"P.jpg"}` comes before it, as soon as the thumbnail is
+written; the clip is still rendering then.
 
 Exit codes: 0 rendered (check `errors`: shader errors mean a fallback rendering), 3 the preset
 failed to load (no clip is written), 1 other error.
@@ -109,9 +111,18 @@ Tests: `cargo test --release -p projectm-inventory`
 
 ## projectm-launcher
 
+    cargo build --release
     cargo run --release -p projectm-launcher
 
+The launcher runs `projectm-renderer`, from its own folder or else from `PATH`, so build both.
+
 The setup screen checks the presets folder, preview audio and preview size as they are changed, and
-estimates the inventory from the measurements in `launcher/src/estimate.rs`. Nothing is saved yet.
+estimates the inventory from the measurements in `launcher/src/estimate.rs`. Start
+saves the choices and begins the inventory.
+
+The progress screen renders, profiles and scores one preset after another (`launcher/src/runner.rs`).
+Closing the launcher only interrupts that: it goes on the next time the launcher is started. Cancel
+deletes what the run has made. Everything is kept in `~/.local/share/projectm-launcher`; set
+`XDG_DATA_HOME` to try things out elsewhere.
 
 Tests: `cargo test --release -p projectm-launcher` (needs `ffmpeg`)

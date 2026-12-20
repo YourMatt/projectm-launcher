@@ -232,11 +232,11 @@ fn runs_and_progress() {
     let names: Vec<String> = (0..51).map(|i| format!("{i:02}.milk")).collect();
     let mut f = Fixture::new(&names.iter().map(String::as_str).collect::<Vec<_>>());
     let run = f.inventory.start_run().unwrap();
-    for _ in 0..49 {
+    for _ in 0..4 {
         f.complete_next();
     }
     let progress = f.inventory.progress(run, &settings()).unwrap();
-    assert_eq!(progress, Progress { total: 51, done: 49, bytes_written: 49 * 7, seconds_per_preset: None });
+    assert_eq!(progress, Progress { total: 51, done: 4, bytes_written: 4 * 7, seconds_per_preset: None });
     assert_eq!(f.inventory.start_run().unwrap(), run, "an unfinished run is resumed");
 
     f.complete_next();
@@ -366,4 +366,42 @@ fn counts_presets_and_collections() {
     assert_eq!((count.presets, count.collections), (4, 2));
     assert_eq!(count.presets, projectm_inventory::scan(dir.path()).presets.len() as u64);
     assert!(projectm_inventory::count(&dir.path().join("missing")).is_err());
+}
+
+#[test]
+fn a_canceled_run_leaves_nothing_behind() {
+    let mut f = Fixture::new(&["a/1.milk", "a/2.milk", "a/3.milk"]);
+    let run = f.inventory.start_run().unwrap();
+    f.complete_next();
+    f.complete_next();
+    let job = f.job().unwrap();
+    fs::write(f.inventory.staged_files(&job).clip, "half a clip").unwrap();
+    assert_eq!(f.preview_files(), 5);
+
+    f.inventory.cancel_run(run).unwrap();
+    assert_eq!(f.preview_files(), 0);
+    assert_eq!(f.inventory.current_run().unwrap(), None);
+    assert!(!f.inventory.has_finished_run().unwrap());
+    assert!(f.inventory.recently_completed(10).unwrap().is_empty());
+    let run = f.inventory.start_run().unwrap();
+    let progress = f.inventory.progress(run, &settings()).unwrap();
+    assert_eq!((progress.total, progress.done, progress.bytes_written), (3, 0, 0));
+}
+
+#[test]
+fn canceling_a_later_run_keeps_what_earlier_ones_made() {
+    let mut f = Fixture::new(&["a/1.milk"]);
+    let run = f.inventory.start_run().unwrap();
+    f.complete_next();
+    f.inventory.finish_run(run).unwrap();
+    assert_eq!(f.inventory.preview_totals().unwrap(), (1, 7));
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    f.write("a/2.milk", "new");
+    f.rescan();
+    let run = f.inventory.start_run().unwrap();
+    f.complete_next();
+    f.inventory.cancel_run(run).unwrap();
+    let left: Vec<_> = f.inventory.recently_completed(10).unwrap().into_iter().map(|p| p.path).collect();
+    assert_eq!(left, ["a/1.milk"]);
+    assert_eq!(f.preview_files(), 2);
 }

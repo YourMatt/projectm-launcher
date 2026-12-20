@@ -1,0 +1,6 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="30" height="30" viewBox="0 0 30 30" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Status">
+<rect x="1.5" y="1.5" width="27" height="27" rx="13.5" stroke="#BAEDEB" stroke-width="3"/>
+<circle id="Pulse" cx="15" cy="15" r="6" fill="#BAEDEB"/>
+</g>
+</svg>

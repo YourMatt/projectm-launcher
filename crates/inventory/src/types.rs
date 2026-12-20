@@ -81,6 +81,10 @@ pub struct Settings {
 }
 
 /// How demanding a preset is for a chosen frame rate.
+///
+/// This is about sustained speed: what the tablet still reaches after minutes of playing, when its
+/// firmware caps the power and the CPU runs at about 800 MHz. Profiles from a long inventory run are
+/// measured like that. Ones from its first minutes can read up to twice as fast.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Cost {
     /// Reaches the chosen frame rate.
@@ -348,7 +352,7 @@ pub struct Progress {
     pub done: u64,
     /// Clips and thumbnails written since the run started.
     pub bytes_written: u64,
-    /// Average time of the last 50 presets of this run; `None` until there are 50.
+    /// Average time of the last 50 presets of this run; `None` until there are 5.
     pub seconds_per_preset: Option<f64>,
 }
 
