@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/projectm-sys", "crates/projectm", "crates/inventory", "renderer", "player"]
+members = ["crates/projectm-sys", "crates/projectm", "crates/inventory", "renderer", "player", "launcher"]
 
 [workspace.package]
 version = "0.1.0"

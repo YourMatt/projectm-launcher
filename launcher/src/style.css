@@ -1,0 +1,25 @@
+/* The mockups are drawn in the tablet's physical pixels and it runs at 1.5x scale, so sizes here
+   are the design's divided by 1.5. */
+
+.screen {
+  font-family: "Inter", "Inter Variable", sans-serif;
+  /* Figma's Inter uses the text shapes at every size; the variable font would switch to its display ones. */
+  font-variation-settings: "opsz" 14;
+  background-image: linear-gradient(180deg, #171c22 0%, #242a31 4.5%, #20262d 51%, #1c2128 95.5%, #151a20 100%);
+}
+
+.app-header {
+  min-height: 96px;
+  padding: 0 32px;
+  background-image: linear-gradient(180deg, #505761 0%, #444b54 2.8%, #323840 52%, #22272e 94%, #171c22 96.5%, #12161b 100%);
+  box-shadow:
+    inset 0 1.33px 1.33px rgba(226, 237, 255, 0.23),
+    inset 0 -2px 2.67px rgba(0, 0, 0, 0.72),
+    0 4px 9.33px rgba(21, 25, 31, 0.24);
+}
+
+.app-name {
+  font-size: 21.33px;
+  font-weight: 700;
+  line-height: 27.33px;
+}

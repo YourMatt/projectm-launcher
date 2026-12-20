@@ -9,8 +9,8 @@ The full specification is the "ProjectM Launcher" Figma spec.
 
 ## Status
 
-Early development. Built so far: the headless preset renderer, a player prototype and the inventory
-database. Next: the GTK4 / libadwaita launcher.
+Early development. Built so far: the headless preset renderer, a player prototype, the inventory
+database and the launcher's window (onboarding header only). Next: the onboarding screen.
 
 ## Layout
 
@@ -21,10 +21,9 @@ database. Next: the GTK4 / libadwaita launcher.
 | `crates/inventory` | `projectm-inventory`: the launcher's SQLite database of presets, previews, cost profiles, intensity scores, favorites, history and settings |
 | `renderer` | `projectm-renderer`: renders one preset offscreen to a preview clip, thumbnail and cost profile |
 | `player` | `projectm-player`: plays one preset full screen with live audio (prototype) |
+| `launcher` | `projectm-launcher`: the app (GTK4 / libadwaita) |
 | `prototypes` | The C++ prototypes the renderer was ported from (reference only, not built by Cargo) |
 | `assets/audio` | `default-preview.wav`: the default preview audio, used unless the user chooses their own clip |
-
-Planned: `launcher` (GTK4 / libadwaita app).
 
 ## Requirements
 
@@ -32,7 +31,7 @@ Planned: `launcher` (GTK4 / libadwaita app).
   (set `PROJECTM_PREFIX` at build time for another location). Not packaged in Debian; build it
   from [source](https://github.com/projectM-visualizer/projectm) with CMake.
 - Debian packages: `rustc`, `cargo`, `libclang-dev`, `libegl-dev`, `libgl-dev`, `libsdl2-dev`,
-  `libpulse-dev`, `ffmpeg`
+  `libpulse-dev`, `libgtk-4-dev`, `libadwaita-1-dev`, `fonts-inter-variable`, `ffmpeg`
 
 ## Build
 
