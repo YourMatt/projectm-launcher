@@ -1,5 +1,7 @@
 //! projectm-launcher: the app for browsing, filtering and playing projectM presets.
 
+mod audio;
+mod estimate;
 mod gradient_label;
 mod onboarding;
 

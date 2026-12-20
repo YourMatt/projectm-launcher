@@ -15,7 +15,7 @@
 mod scan;
 mod types;
 
-pub use scan::{FoundPreset, Scan, hash_file, scan};
+pub use scan::{Count, FoundPreset, Scan, count, hash_file, scan};
 pub use types::*;
 
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, named_params, params};

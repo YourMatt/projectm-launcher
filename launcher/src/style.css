@@ -23,3 +23,259 @@
   font-weight: 700;
   line-height: 27.33px;
 }
+
+/* ---- Setup ---- */
+
+.setup {
+  padding: 45px 58.67px;
+}
+
+.eyebrow {
+  font-size: 13.33px;
+  font-weight: 700;
+  line-height: 16.67px;
+  letter-spacing: 2px;
+  color: #bbedeb;
+}
+
+.welcome {
+  font-size: 56px;
+  font-weight: 700;
+  line-height: 71px;
+  letter-spacing: -2px;
+  color: #f0f4f8;
+}
+
+.lead {
+  font-size: 19.33px;
+  line-height: 24.67px;
+  color: #b1bec9;
+}
+
+/* ---- Cards ---- */
+
+/* Borders that are gradients in the design are drawn as a second background under a transparent
+   border. */
+
+.card {
+  padding: 17.33px 21.33px;
+  border: 0.67px solid transparent;
+  border-radius: 17.33px;
+  background-color: transparent;
+  background-image:
+    linear-gradient(180deg, #353e49 0%, #2f3842 25%, #262f38 100%),
+    linear-gradient(180deg, #586575 0%, #424e5c 25%, #141b22 100%);
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  box-shadow:
+    0 10px 17.33px rgba(9, 14, 21, 0.66),
+    0 -3.33px 10px rgba(125, 147, 170, 0.13);
+}
+
+.card-heading {
+  min-height: 60px;
+}
+
+.icon-well {
+  min-width: 41.33px;
+  min-height: 41.33px;
+  border: 0.67px solid transparent;
+  border-radius: 10.67px;
+  background-image:
+    linear-gradient(180deg, #202931, #303d46),
+    linear-gradient(180deg, #192128, #516470);
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  box-shadow: inset 0 2px 3.33px rgba(10, 17, 23, 0.6);
+}
+
+.card-title {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 30.67px;
+  color: #f0f4f8;
+}
+
+.card-text {
+  font-size: 15.33px;
+  line-height: 19.33px;
+  color: #b1bec9;
+}
+
+.badge {
+  min-height: 30px;
+  padding: 0 11.33px;
+  border: 0.67px solid #51636b;
+  border-radius: 6.67px;
+  background-color: #1d272e;
+  font-size: 12.67px;
+  font-weight: 600;
+  color: #bbedeb;
+}
+
+.divider {
+  min-height: 1px;
+  background-image: linear-gradient(180deg, #171e26, #485563);
+}
+
+.setting {
+  min-height: 100px;
+}
+
+.setting:last-child {
+  margin-bottom: 1px;
+}
+
+.setting-title {
+  font-size: 18.67px;
+  font-weight: 600;
+  line-height: 24px;
+  color: #f0f4f8;
+}
+
+.unit {
+  font-size: 15.33px;
+  font-weight: 500;
+  color: #b0bfc9;
+}
+
+.note {
+  font-size: 13.33px;
+  line-height: 16px;
+  color: #b0bfc9;
+}
+
+.problem {
+  color: #f3c2cc;
+}
+
+/* ---- Recessed fields ---- */
+
+.well,
+.stat {
+  border: 0.67px solid transparent;
+  border-radius: 8px;
+  outline: none;
+  background-color: transparent;
+  background-image:
+    linear-gradient(180deg, #161d25, #242f38),
+    linear-gradient(180deg, #11171e, #53616e);
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  box-shadow: inset 0 2px 4px rgba(10, 16, 22, 0.72);
+}
+
+.well {
+  min-height: 40px;
+  padding: 0 10.67px;
+}
+
+.field-text,
+.well.size {
+  font-size: 14.67px;
+  font-weight: 500;
+  color: #d7e1e9;
+}
+
+.well.size:focus-within {
+  border-color: #8cd9d4;
+}
+
+.well.size.error {
+  border-color: #f3c2cc;
+  color: #f3c2cc;
+}
+
+/* ---- Buttons ---- */
+
+.raised {
+  min-height: 41.33px;
+  padding: 0;
+  border: 0.67px solid transparent;
+  border-radius: 9.33px;
+  background-color: transparent;
+  background-image:
+    linear-gradient(180deg, #68717c 0%, #58616c 6%, #454d57 49%, #3d454f 53%, #303740 100%),
+    linear-gradient(180deg, #959fab 0%, #56616c 44%, #22272f 100%);
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  box-shadow: 0 2.67px 4.67px rgba(7, 11, 16, 0.68);
+  font-size: 15.33px;
+  font-weight: 600;
+  color: #f0f4f8;
+}
+
+.raised:hover {
+  filter: brightness(1.08);
+}
+
+.raised:active {
+  filter: brightness(0.85);
+}
+
+.raised:disabled {
+  filter: none;
+  opacity: 0.45;
+}
+
+.raised.start {
+  min-height: 60px;
+  margin-top: 5px;
+  border-radius: 13.33px;
+  background-image:
+    linear-gradient(180deg, #84afb1 0%, #729a9e 4%, #587e84 52%, #3b626b 100%),
+    linear-gradient(180deg, #b5d5d7 0%, #668b92 60%, #243f49 100%);
+  font-size: 21.33px;
+}
+
+/* ---- Estimate ---- */
+
+.stats {
+  padding: 18.67px 0 5.33px;
+}
+
+.stat {
+  padding: 14.67px 16px;
+}
+
+.stat-value {
+  font-size: 26.67px;
+  font-weight: 700;
+  line-height: 32px;
+  color: #f0f5f7;
+}
+
+.stat-value.accent {
+  color: #baedeb;
+}
+
+.stat-name {
+  font-size: 15.33px;
+  line-height: 19px;
+  font-weight: 600;
+  color: #d6e0e8;
+}
+
+.meter-area {
+  padding: 11px 0 21px;
+}
+
+.meter > trough {
+  min-height: 10.67px;
+  border: 0.67px solid transparent;
+  border-radius: 6px;
+  background-color: transparent;
+  background-image:
+    linear-gradient(180deg, #161d25, #242f38),
+    linear-gradient(180deg, #11171e, #53616e);
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  box-shadow: inset 0 2px 4px rgba(10, 16, 22, 0.72);
+}
+
+.meter > trough > progress {
+  min-height: 10.67px;
+  border-radius: 6px;
+  background-color: transparent;
+  background-image: linear-gradient(90deg, #5c9e9e, #8cd9d4);
+}

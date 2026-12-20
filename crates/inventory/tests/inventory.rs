@@ -348,3 +348,22 @@ fn cost_cutoffs() {
     assert_eq!(costs, [Cost::Light, Cost::Medium, Cost::Medium, Cost::Heavy]);
     assert_eq!(Cost::new(30.0, 60), Cost::Heavy);
 }
+
+#[test]
+fn counts_presets_and_collections() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = |path: &str| {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "x").unwrap();
+    };
+    file("loose.milk");
+    file("one/a.milk");
+    file("one/deeper/b.MILK");
+    file("two/c.milk");
+    file("textures/image.png");
+    let count = projectm_inventory::count(dir.path()).unwrap();
+    assert_eq!((count.presets, count.collections), (4, 2));
+    assert_eq!(count.presets, projectm_inventory::scan(dir.path()).presets.len() as u64);
+    assert!(projectm_inventory::count(&dir.path().join("missing")).is_err());
+}

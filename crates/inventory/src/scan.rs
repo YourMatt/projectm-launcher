@@ -1,10 +1,11 @@
 //! Reading the presets folder from disk. No database access, so it can run on any thread.
 
 use sha2::{Digest, Sha256};
-use std::fs::File;
+use std::collections::HashSet;
+use std::fs::{self, File};
 use std::io;
 use std::path::Path;
-use walkdir::WalkDir;
+use walkdir::{DirEntry, WalkDir};
 
 /// A preset file found in the presets folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +25,38 @@ pub struct Scan {
     pub unreadable: Vec<String>,
 }
 
+/// How many presets a folder has.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Count {
+    pub presets: u64,
+    /// Top-level subfolders that contain presets.
+    pub collections: u64,
+}
+
+/// Counts the presets [`scan`] would look at, without reading them. Fails if `folder` itself can't
+/// be read; subfolders that can't be are left out.
+pub fn count(folder: &Path) -> io::Result<Count> {
+    fs::read_dir(folder)?;
+    let mut presets = 0;
+    let mut collections = HashSet::new();
+    for entry in walk(folder).flatten().filter(is_preset) {
+        presets += 1;
+        let relative = entry.path().strip_prefix(folder).unwrap_or(entry.path());
+        if entry.depth() > 1 {
+            collections.extend(relative.iter().next().map(ToOwned::to_owned));
+        }
+    }
+    Ok(Count { presets, collections: collections.len() as u64 })
+}
+
+fn walk(folder: &Path) -> walkdir::IntoIter {
+    WalkDir::new(folder).follow_links(true).into_iter()
+}
+
+fn is_preset(entry: &DirEntry) -> bool {
+    entry.path().extension().is_some_and(|e| e.eq_ignore_ascii_case("milk")) && entry.file_type().is_file()
+}
+
 /// Finds and hashes every preset in `folder` and its subfolders, following symbolic links.
 ///
 /// Every file is read: modification times aren't reliable after a folder is moved or copied.
@@ -32,7 +65,7 @@ pub fn scan(folder: &Path) -> Scan {
     if result.folder_missing {
         return result;
     }
-    for entry in WalkDir::new(folder).follow_links(true) {
+    for entry in walk(folder) {
         let entry = match entry {
             Ok(e) => e,
             Err(e) => {
@@ -40,8 +73,7 @@ pub fn scan(folder: &Path) -> Scan {
                 continue;
             }
         };
-        let is_preset = entry.path().extension().is_some_and(|e| e.eq_ignore_ascii_case("milk"));
-        if !is_preset || !entry.file_type().is_file() {
+        if !is_preset(&entry) {
             continue;
         }
         let relative = entry.path().strip_prefix(folder).unwrap_or(entry.path());

@@ -10,7 +10,8 @@ The full specification is the "ProjectM Launcher" Figma spec.
 ## Status
 
 Early development. Built so far: the headless preset renderer, a player prototype, the inventory
-database and the launcher's window (onboarding header only). Next: the onboarding screen.
+database, and the launcher's onboarding setup screen (its Start button isn't connected yet). Next:
+the onboarding progress screen, which runs the inventory.
 
 ## Layout
 
@@ -105,3 +106,12 @@ To change the schema, add a file to `crates/inventory/migrations` and list it in
 existing databases are upgraded when opened.
 
 Tests: `cargo test --release -p projectm-inventory`
+
+## projectm-launcher
+
+    cargo run --release -p projectm-launcher
+
+The setup screen checks the presets folder, preview audio and preview size as they are changed, and
+estimates the inventory from the measurements in `launcher/src/estimate.rs`. Nothing is saved yet.
+
+Tests: `cargo test --release -p projectm-launcher` (needs `ffmpeg`)

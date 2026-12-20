@@ -1306,6 +1306,7 @@ version = "0.1.0"
 dependencies = [
  "gtk4",
  "libadwaita",
+ "projectm-inventory",
 ]
 
 [[package]]
