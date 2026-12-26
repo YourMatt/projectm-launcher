@@ -509,6 +509,21 @@ impl Inventory {
         self.query_presets("WHERE p.active ORDER BY p.path", [])
     }
 
+    /// The presets the browser shows, by name: active, through every inventory step for their
+    /// current contents, and not broken. A preset that is still being rendered, or has changed
+    /// since, is never included. A preview made with other preview audio or another size still
+    /// counts, as it stays in use until it is replaced.
+    pub fn browsable(&self) -> Result<Vec<Preset>> {
+        self.query_presets(
+            "WHERE p.active
+                 AND v.clip IS NOT NULL AND v.broken IS NULL AND v.content_hash = p.content_hash
+                 AND v.scored_at IS NOT NULL
+                 AND r.preset_id IS NOT NULL AND r.broken IS NULL AND r.content_hash = p.content_hash
+             ORDER BY p.name COLLATE NOCASE, p.path",
+            [],
+        )
+    }
+
     pub fn preset(&self, id: i64) -> Result<Option<Preset>> {
         Ok(self.query_presets("WHERE p.id = ?", [id])?.pop())
     }

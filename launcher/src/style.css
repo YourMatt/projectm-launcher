@@ -470,3 +470,368 @@
 .raised.destructive {
   color: #f3c2cc;
 }
+
+.raised.accent,
+.raised.quick:checked {
+  background-image:
+    linear-gradient(180deg, #4e656c 0%, #3a5158 49%, #2f424a 100%),
+    linear-gradient(180deg, #829ca3 0%, #536e76 55%, #293c44 100%);
+  box-shadow:
+    0 2px 2.67px rgba(5, 8, 12, 0.72),
+    inset 0 1.33px 1.33px rgba(212, 244, 250, 0.15);
+  color: #dff8f9;
+}
+
+/* ---- Browser ---- */
+
+.search {
+  min-height: 56px;
+  padding: 0 16.67px;
+  border: 1.33px solid transparent;
+  border-radius: 12px;
+  background-image:
+    linear-gradient(180deg, #151a20 0%, #1c2229 30%, #252d35 100%),
+    linear-gradient(180deg, #12161c 0%, #20272e 50%, #636d78 100%);
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  box-shadow:
+    inset 0 3.33px 6.67px rgba(0, 0, 0, 0.72),
+    0 1.33px 0.67px rgba(183, 198, 214, 0.17);
+}
+
+.search:focus-within {
+  box-shadow:
+    inset 0 3.33px 6.67px rgba(0, 0, 0, 0.72),
+    0 0 0 2px rgba(110, 184, 191, 0.85);
+}
+
+.search > text {
+  font-size: 21.33px;
+  font-weight: 500;
+  letter-spacing: -0.17px;
+  color: #e6edf3;
+  caret-color: #8cd9d4;
+}
+
+.search > text > placeholder {
+  color: #bfc9d4;
+  opacity: 1;
+}
+
+.audio-switch {
+  padding: 3.33px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background-image:
+    linear-gradient(180deg, #141a20 0%, #1c232b 42%, #272f38 100%),
+    linear-gradient(180deg, #11161c 0%, #262e36 45%, #626d79 100%);
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  box-shadow:
+    inset 0 2.67px 5.33px rgba(5, 8, 11, 0.8),
+    0 1.33px 0.67px rgba(199, 213, 226, 0.13);
+}
+
+.audio-switch > .segment {
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8.67px;
+  background: none;
+  box-shadow: none;
+  color: #bdcad6;
+  font-size: 10.67px;
+  font-weight: 600;
+  letter-spacing: -0.15px;
+}
+
+.audio-switch > .segment:checked {
+  background-image:
+    linear-gradient(180deg, #4e656c 0%, #3a5158 49%, #2f424a 100%),
+    linear-gradient(180deg, #829ca3 0%, #536e76 55%, #293c44 100%);
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  box-shadow:
+    0 2px 2.67px rgba(5, 8, 12, 0.72),
+    inset 0 1.33px 1.33px rgba(212, 244, 250, 0.15);
+  color: #dff8f9;
+}
+
+.raised.square {
+  min-width: 58.67px;
+  min-height: 58.67px;
+  border-radius: 12.67px;
+}
+
+.raised.square.small {
+  min-width: 46.67px;
+  min-height: 46.67px;
+  border-radius: 10.67px;
+}
+
+.results {
+  padding: 31.33px 38px;
+}
+
+/* Two shadows, not the design's four: hundreds of tiles are drawn while scrolling. */
+.tile {
+  border-radius: 6.67px;
+  background-image: linear-gradient(180deg, #252d37, #303c48);
+  box-shadow:
+    0 -4px 10px rgba(145, 168, 196, 0.3),
+    0 8px 12px rgba(3, 5, 7, 0.8);
+}
+
+.name-bar {
+  min-height: 42.67px;
+  padding: 0 6.67px 6px 9.33px;
+  background-image: linear-gradient(180deg, rgba(9, 13, 18, 0) 0%, rgba(9, 13, 18, 0.74) 52%, rgba(9, 13, 18, 0.98) 100%);
+}
+
+.tile-name {
+  margin-bottom: 4px;
+  font-size: 15.33px;
+  font-weight: 600;
+  color: #e7eef5;
+}
+
+.heart {
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  -gtk-icon-shadow: 0 1.33px 2px rgba(16, 22, 27, 0.51);
+}
+
+.heart:hover {
+  filter: brightness(1.15);
+}
+
+.load-more {
+  margin-top: 26.67px;
+  padding: 8px 18.67px;
+  border: none;
+  background: none;
+  box-shadow: none;
+  font-size: 17.33px;
+  font-weight: 600;
+  color: #8cd9d4;
+}
+
+.load-more:hover {
+  text-decoration: underline;
+}
+
+.empty {
+  margin-top: 80px;
+  font-size: 18.67px;
+  color: #b0bfc9;
+}
+
+.browser-footer {
+  min-height: 74.67px;
+  padding: 0 32px;
+  background-image: linear-gradient(180deg, #545d68 0%, #434a53 3%, #323940 52%, #22272e 100%);
+  box-shadow:
+    inset 0 1.33px 1.33px rgba(226, 237, 255, 0.2),
+    inset 0 -1.33px 2.67px rgba(8, 12, 18, 0.6),
+    0 -2.67px 8px rgba(20, 26, 33, 0.2);
+}
+
+.result-total {
+  font-size: 20px;
+  font-weight: 700;
+  color: #f2f6fb;
+}
+
+.result-noun {
+  font-size: 16.67px;
+  font-weight: 500;
+  color: #cdd6e0;
+}
+
+.columns-label {
+  font-size: 13.33px;
+  font-weight: 500;
+  color: #c6d0db;
+}
+
+/* ---- Sliders: the footer's columns and the popup's ranges ---- */
+
+scale.columns {
+  min-width: 258.67px;
+  padding: 2px 0 0;
+}
+
+scale.columns > trough,
+.range > .rail {
+  min-height: 13.33px;
+  border: 1px solid transparent;
+  border-radius: 6.67px;
+  background-color: transparent;
+  background-image:
+    linear-gradient(180deg, #12171d 0%, #191f26 43%, #282f37 100%),
+    linear-gradient(180deg, #171c21, #576170);
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  box-shadow: inset 0 2px 3.33px rgba(8, 10, 14, 0.78);
+}
+
+scale.columns > trough {
+  margin: 0 5px;
+}
+
+scale.columns > trough > highlight {
+  min-height: 5.33px;
+  margin: 3px 0 3px 4px;
+  border: none;
+  border-radius: 2.67px;
+  background-image: linear-gradient(180deg, #a1d6d9, #508b92);
+}
+
+.range > .fill {
+  min-height: 5.33px;
+  border-radius: 2.67px;
+  background-image: linear-gradient(180deg, #a1d6d9, #508b92);
+}
+
+.range > .detent {
+  min-width: 2.67px;
+  min-height: 2.67px;
+  border-radius: 50%;
+  background-color: #8a99a8;
+}
+
+scale.columns > trough > slider,
+.range > .handle {
+  min-width: 24px;
+  min-height: 24px;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background-color: transparent;
+  background-image:
+    radial-gradient(circle, #e3fdfc 0, #a8dedd 3.5px, transparent 4.5px),
+    linear-gradient(180deg, #86a6ab 0%, #66868e 10%, #4b6a73 51%, #38525b 100%),
+    linear-gradient(180deg, #c0dee1 0%, #7c969b 54%, #22363d 100%);
+  background-origin: padding-box, padding-box, border-box;
+  background-clip: padding-box, padding-box, border-box;
+  box-shadow:
+    0 2px 4px rgba(7, 10, 16, 0.85),
+    inset 0 1.33px 1.33px rgba(223, 247, 246, 0.3);
+}
+
+scale.columns > trough > slider {
+  margin: -6.67px;
+}
+
+scale.columns > marks > mark > indicator {
+  min-height: 0;
+  min-width: 0;
+  background: none;
+}
+
+scale.columns > marks > mark > label,
+.range > .stop-label {
+  font-size: 12.67px;
+  font-weight: 500;
+  color: #ccd5df;
+}
+
+.range:disabled {
+  opacity: 0.45;
+}
+
+/* ---- Filters popup ---- */
+
+.scrim {
+  background-color: rgba(6, 9, 12, 0.45);
+}
+
+.filters {
+  padding: 21.33px;
+  border: 1px solid transparent;
+  border-radius: 17.33px;
+  background-image:
+    linear-gradient(180deg, #373d46 0%, #2b3239 6%, #1d2229 100%),
+    linear-gradient(180deg, #959fab 0%, #56616c 44%, #22272f 100%);
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  box-shadow:
+    0 12px 26.67px rgba(3, 5, 8, 0.75),
+    inset 0 1.33px 1.33px rgba(219, 230, 240, 0.18);
+}
+
+.section-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #f2f6fb;
+}
+
+.readout {
+  font-size: 14px;
+  font-weight: 500;
+  color: #a8dedd;
+}
+
+.filters-note {
+  font-size: 12.67px;
+  color: #96a3b0;
+}
+
+.raised.quick {
+  min-height: 50.67px;
+  border-radius: 12.67px;
+  font-size: 16px;
+}
+
+.raised.apply {
+  min-height: 50.67px;
+  border-radius: 12.67px;
+  font-size: 17.33px;
+  font-weight: 700;
+}
+
+.filter-controls:disabled {
+  opacity: 0.45;
+}
+
+.filters switch {
+  min-width: 54px;
+  min-height: 28px;
+  padding: 2px;
+  border: 1px solid transparent;
+  border-radius: 15px;
+  background-color: transparent;
+  background-image:
+    linear-gradient(180deg, #12171d 0%, #191f26 43%, #282f37 100%),
+    linear-gradient(180deg, #171c21, #576170);
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  box-shadow: inset 0 2px 3.33px rgba(8, 10, 14, 0.78);
+}
+
+.filters switch:checked {
+  background-image:
+    linear-gradient(180deg, #508b92, #a1d6d9),
+    linear-gradient(180deg, #2b4a50, #8cc4c8);
+}
+
+.filters switch > slider {
+  min-width: 24px;
+  min-height: 24px;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background-image:
+    linear-gradient(180deg, #68717c 0%, #58616c 6%, #454d57 49%, #3d454f 53%, #303740 100%),
+    linear-gradient(180deg, #959fab 0%, #56616c 44%, #22272f 100%);
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  box-shadow: 0 2px 4px rgba(7, 11, 16, 0.68);
+}
+
+.filters switch > image {
+  color: transparent;
+}

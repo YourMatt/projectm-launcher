@@ -23,14 +23,19 @@ const STEPS: [(Step, &str); 4] = [
 const COMPLETION_INTERVAL: Duration = Duration::from_secs(60);
 
 /// Shows the current run, and starts or resumes it. If the inventory has been finished, shows that
-/// instead. `canceled` is called once a run has been canceled and its data deleted.
-pub fn screen(canceled: impl Fn() + 'static) -> Result<gtk::Widget, Error> {
+/// instead. `canceled` is called once a run has been canceled and its data deleted; `browse` once
+/// the run has finished, or the user skipped ahead and it has stopped. A skipped run stays
+/// unfinished, so it is resumed at the next start.
+pub fn screen(canceled: impl Fn() + 'static, browse: impl Fn() + 'static) -> Result<gtk::Widget, Error> {
     let inventory = Inventory::open(&data_dir())?;
     let settings = inventory.settings()?;
     let run = inventory.current_run()?;
     let finished = inventory.recently_completed(30)?;
-    let building = Building::new(settings, run, &finished, Box::new(canceled));
-    let screen = widgets::screen(Some(building.cancel.upcast_ref()), &building.content());
+    let building = Building::new(settings, run, &finished, Box::new(canceled), Box::new(browse));
+    let actions = gtk::Box::builder().spacing(11).build();
+    actions.append(&building.skip);
+    actions.append(&building.cancel);
+    let screen = widgets::screen(Some(actions.upcast_ref()), &building.content());
     building.connect();
     if run.is_some() {
         building.clone().start(&screen);
@@ -44,6 +49,7 @@ struct Building {
     settings: Settings,
     run: Option<Run>,
     canceled: Box<dyn Fn()>,
+    browse: Box<dyn Fn()>,
     runner: RefCell<Option<Runner>>,
     /// Keeps the tablet from suspending.
     inhibitor: Cell<Option<u32>>,
@@ -53,6 +59,8 @@ struct Building {
 
     title: gtk::Label,
     lead: gtk::Label,
+    /// Shown once a preset is done, so the browser has something to show.
+    skip: gtk::Button,
     cancel: gtk::Button,
     summary: gtk::Label,
     done: Stat,
@@ -72,8 +80,17 @@ struct Building {
 }
 
 impl Building {
-    fn new(settings: Settings, run: Option<Run>, finished: &[Preset], canceled: Box<dyn Fn()>) -> Rc<Self> {
+    fn new(
+        settings: Settings,
+        run: Option<Run>,
+        finished: &[Preset],
+        canceled: Box<dyn Fn()>,
+        browse: Box<dyn Fn()>,
+    ) -> Rc<Self> {
         let cancel = button("Cancel", 107);
+        let skip = button("Skip ahead", 131);
+        skip.add_css_class("accent");
+        skip.set_visible(run.is_some() && !finished.is_empty());
         let thumbnail = Thumbnail::new();
         let newest = finished.iter().find_map(|p| p.preview.as_ref()?.files.as_ref());
         if let Some(texture) = newest.and_then(|files| gdk::Texture::from_filename(&files.thumb).ok()) {
@@ -83,6 +100,7 @@ impl Building {
             settings,
             run,
             canceled,
+            browse,
             runner: RefCell::default(),
             inhibitor: Cell::default(),
             progress: Cell::default(),
@@ -94,6 +112,7 @@ impl Building {
                  automatically when they’re all done.",
                 "lead",
             ),
+            skip,
             cancel,
             summary: text("", "card-text"),
             done: Stat::new("Presets done", true),
@@ -170,6 +189,11 @@ impl Building {
             self,
             move |_| this.confirm_cancel()
         ));
+        self.skip.connect_clicked(glib::clone!(
+            #[weak(rename_to = this)]
+            self,
+            move |_| this.skip_ahead()
+        ));
     }
 
     /// Runs the inventory for as long as the screen exists. The screen owns this through a timer.
@@ -222,7 +246,7 @@ impl Building {
         });
     }
 
-    fn handle(&self, event: Event) {
+    fn handle(self: &Rc<Self>, event: Event) {
         if !matches!(event, Event::Paused(_) | Event::Scanning) && self.paused.replace(false) {
             self.describe_run();
             self.update_completion(true);
@@ -256,7 +280,13 @@ impl Building {
                 self.stop_elapsed();
                 self.film.add(*preset);
             }
-            Event::Finished => self.show_finished(),
+            Event::Finished => {
+                self.show_finished();
+                // The runner's thread ends by itself after this event.
+                if self.runner.take().is_some() {
+                    self.open_browser_soon();
+                }
+            }
             Event::Failed(message) => {
                 self.keep_awake(false);
                 self.reset_steps();
@@ -345,6 +375,9 @@ impl Building {
         self.disk.note.set_label(&format!("Of about {}", estimate::size(expected)));
 
         self.meter.set_fraction(share);
+        if self.runner.borrow().is_some() {
+            self.skip.set_visible(done > 0);
+        }
         let started = started.map(|s| format!(" · started {s}")).unwrap_or_default();
         self.meter_text.set_label(&format!("{percent}% complete{started}"));
     }
@@ -374,6 +407,7 @@ impl Building {
         self.title.set_label("Previews are ready");
         self.lead.set_label("Every preset has been rendered, measured for performance and scored for intensity.");
         self.cancel.set_visible(false);
+        self.skip.set_visible(false);
         self.now_rendering.set_visible(false);
         let totals = Inventory::open(&data_dir()).and_then(|inventory| inventory.preview_totals());
         let (presets, bytes) = totals.unwrap_or_default();
@@ -402,6 +436,33 @@ impl Building {
             (false, Some(cookie)) => app.uninhibit(cookie),
             (_, unchanged) => self.inhibitor.set(unchanged),
         }
+    }
+
+    // ---- Leaving ----
+
+    /// Stops the inventory where it is and opens the browser. The run stays unfinished.
+    fn skip_ahead(self: &Rc<Self>) {
+        let Some(mut runner) = self.runner.take() else { return };
+        self.skip.set_sensitive(false);
+        self.cancel.set_sensitive(false);
+        self.film.set_playing(false);
+        self.reset_steps();
+        self.stop_elapsed();
+        say(&self.summary, "Stopping…", false);
+        let this = self.clone();
+        glib::spawn_future_local(async move {
+            // Waits for the current render to stop, so nothing is left running.
+            let _ = gio::spawn_blocking(move || runner.stop()).await;
+            this.keep_awake(false);
+            (this.browse)();
+        });
+    }
+
+    /// Once the event being handled is done with: the browser takes this screen's place.
+    fn open_browser_soon(self: &Rc<Self>) {
+        self.keep_awake(false);
+        let this = self.clone();
+        glib::idle_add_local_once(move || (this.browse)());
     }
 
     // ---- Canceling ----

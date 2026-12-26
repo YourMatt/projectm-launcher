@@ -1,15 +1,18 @@
 //! projectm-launcher: the app for browsing, filtering and playing projectM presets.
 
 mod audio;
+mod browser;
 mod estimate;
 mod film;
 mod gradient_label;
 mod intensity;
 mod onboarding;
 mod progress;
+mod range;
 mod runner;
 mod scroller;
 mod storage;
+mod tile_grid;
 mod widgets;
 
 use adw::prelude::*;
@@ -48,30 +51,60 @@ fn build_window(app: &adw::Application) -> adw::ApplicationWindow {
     window
 }
 
-/// Shows the screen that fits where the inventory is: setup until a run has been started, then its
-/// progress, also after restarting the app.
+#[derive(Clone, Copy)]
+enum Screen {
+    Setup,
+    Progress,
+    Browser,
+}
+
+/// Shows the screen that fits where the inventory is: setup until a run has been started, its
+/// progress while it is unfinished, also after restarting the app, then the browser.
 fn show_screen(window: &adw::ApplicationWindow) {
+    let screen = Inventory::open(&storage::data_dir()).and_then(|inventory| {
+        Ok(if inventory.current_run()?.is_some() {
+            Screen::Progress
+        } else if inventory.has_finished_run()? {
+            Screen::Browser
+        } else {
+            Screen::Setup
+        })
+    });
+    match screen {
+        Ok(screen) => show(window, screen),
+        Err(e) => show_problem(window, &e),
+    }
+}
+
+fn show(window: &adw::ApplicationWindow, screen: Screen) {
     let again = glib::clone!(
         #[weak]
         window,
         move || show_screen(&window)
     );
-    let screen = Inventory::open(&storage::data_dir()).and_then(|inventory| {
-        // Once there is a preset browser, it takes over when a run has finished.
-        if inventory.current_run()?.is_some() || inventory.has_finished_run()? {
-            progress::screen(again)
-        } else {
-            onboarding::screen(again)
-        }
-    });
-    let screen = screen.unwrap_or_else(|e| {
-        let problem = adw::StatusPage::builder()
-            .title("The launcher’s data can’t be opened")
-            .description(glib::markup_escape_text(&e.to_string()))
-            .build();
-        problem.upcast()
-    });
-    window.set_content(Some(&screen));
+    let browse = glib::clone!(
+        #[weak]
+        window,
+        move || show(&window, Screen::Browser)
+    );
+    let content = match screen {
+        Screen::Setup => onboarding::screen(again),
+        // Skipping ahead leaves the run unfinished, so a restart comes back here.
+        Screen::Progress => progress::screen(again, browse),
+        Screen::Browser => browser::screen(),
+    };
+    match content {
+        Ok(content) => window.set_content(Some(&content)),
+        Err(e) => show_problem(window, &e),
+    }
+}
+
+fn show_problem(window: &adw::ApplicationWindow, e: &projectm_inventory::Error) {
+    let problem = adw::StatusPage::builder()
+        .title("The launcher’s data can’t be opened")
+        .description(glib::markup_escape_text(&e.to_string()))
+        .build();
+    window.set_content(Some(&problem));
 }
 
 fn load_css() {

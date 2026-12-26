@@ -72,8 +72,8 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
 - Results
   - Display all results in a grid view. Initial view after loading or changing the search or filters, should include only a maximum of 20 rows of results. If there are more results, include a text link without standard button chrome, centered below the results that states, "Load more". Pressing loads in another set of 20 rows.
 - Footer
-  - Display the number of presets that match the current search or filter.
-  - Provide an icon button that randomizes the results. When pressed, the current results view is reset with a randomized order for the given search or filter. It scrolls to the top and resets to the default number of rows of results.
+  - At the far left, an icon button that randomizes the results. When pressed, the current results view is reset with a randomized order for the given search or filter. It scrolls to the top and resets to the default number of rows of results.
+  - To its right, display the number of presets that match the current search or filter.
   - Provide a control for adjusting the number of columns of results that are displayed.
     - Meter allows movement where left means smaller and right means bigger, so actual column count ranges from more to less from left to right.
       - In portrait, range from 10 to 3 with default of 4.
@@ -102,7 +102,7 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
 
 ### F4 — Preset inventory (previews and thumbnails)
 
-- Background job that renders a **10-second preview clip** of each preset, driven by the **preview audio** (F3). The clip has no audio track; the browser plays the preview audio alongside it.
+- Background job that renders a **10-second preview clip** of each preset, driven by the **preview audio** (F3). The clip has no audio track, and the browser plays it silently.
 - **Preview audio:** **Decided 2026-12-16:** a default track bundled with the app; the user can pick their own in preferences and during onboarding.
   - **Default:** `default-preview.wav`, the synthetic test track used in early testing: a kick drum every 0.5 s, a stepping bass line, hi-hats and slow tones. 16-bit stereo, 44.1 kHz, 10.0 s. Generated with ffmpeg, so it can be shipped freely; it's included in the repo.
   - **The device owner's choice:** sample-audio.wav ([Google Drive](https://drive.google.com/file/d/1S_NJfTQUoaq45_3UF03OfoVMJCITylvG/view?usp=sharing)), selected in the app like any user clip; not bundled. 16-bit stereo, 48 kHz, exactly 10.0 s. A quieter build-up for the first \~3.5 s, then a loud, beat-driven section with strong hits every 1.5–2 s. Integrated loudness −10.4 LUFS, peaks at 0 dB.

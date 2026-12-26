@@ -26,7 +26,7 @@ const INSET: f64 = 21.33;
 const EDGE: f64 = INSET - GAP as f64;
 /// Clips are decoded at the size they have on the tablet's screen.
 const DECODED: (usize, usize) = (330, 220);
-const FRAME_TIME: Duration = Duration::from_nanos(1_000_000_000 / 30);
+pub const FRAME_TIME: Duration = Duration::from_nanos(1_000_000_000 / 30);
 /// The strip's speed is the distance still to go divided by this. So it keeps about this many
 /// seconds' worth of presets in hand, and runs steadily between them.
 const LAG: f64 = 16.0;
@@ -327,7 +327,7 @@ impl Tile {
                 playback.remove();
             }
         } else if self.playback.borrow().is_none()
-            && let Some(decoder) = Decoder::new(clip)
+            && let Some(decoder) = Decoder::new(clip, DECODED)
         {
             // Frames are only taken while the picture is being drawn, and the decoder waits when
             // they aren't. So nothing is decoded while the window is hidden or the screen is off,
@@ -351,17 +351,20 @@ impl Tile {
     }
 }
 
-/// Decodes a clip over and over with ffmpeg, a few frames ahead.
+/// Decodes a clip over and over with ffmpeg, a few frames ahead, scaled and cropped to fill a size.
 ///
 /// GTK's own video player can't be used: see [`crate::audio::play`].
-struct Decoder {
+pub struct Decoder {
     ffmpeg: Child,
     frames: Receiver<Vec<u8>>,
+    size: (usize, usize),
 }
 
 impl Decoder {
-    fn new(clip: &Path) -> Option<Self> {
-        let (width, height) = DECODED;
+    /// `size` is in pixels; odd sides are rounded down to even ones.
+    pub fn new(clip: &Path, size: (usize, usize)) -> Option<Self> {
+        let size = ((size.0 & !1).max(2), (size.1 & !1).max(2));
+        let (width, height) = size;
         let fill = format!(
             "scale={width}:{height}:force_original_aspect_ratio=increase:flags=bilinear,crop={width}:{height}"
         );
@@ -379,13 +382,13 @@ impl Decoder {
             let mut frame = vec![0; width * height * 3];
             while output.read_exact(&mut frame).is_ok() && sender.send(frame.clone()).is_ok() {}
         });
-        Some(Self { ffmpeg, frames })
+        Some(Self { ffmpeg, frames, size })
     }
 
     /// The next frame, if it is ready.
-    fn next(&self) -> Option<gdk::MemoryTexture> {
+    pub fn next(&self) -> Option<gdk::MemoryTexture> {
         let frame = glib::Bytes::from_owned(self.frames.try_recv().ok()?);
-        let (width, height) = DECODED;
+        let (width, height) = self.size;
         Some(gdk::MemoryTexture::new(width as i32, height as i32, gdk::MemoryFormat::R8g8b8, &frame, width * 3))
     }
 }

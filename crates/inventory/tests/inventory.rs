@@ -405,3 +405,27 @@ fn canceling_a_later_run_keeps_what_earlier_ones_made() {
     assert_eq!(left, ["a/1.milk"]);
     assert_eq!(f.preview_files(), 2);
 }
+
+#[test]
+fn the_browser_gets_only_finished_working_presets() {
+    let mut f = Fixture::new(&["b/Zed.milk", "a/alpha.milk", "Beta.milk", "half.milk", "black.milk", "edited.milk", "gone.milk"]);
+    // In path order: Beta, a/alpha, b/Zed, black, edited, gone, half.
+    for _ in 0..3 {
+        f.complete_next();
+    }
+    let job = f.job().unwrap();
+    f.preview(&job, &ok("[]", 0.0)).unwrap();
+    f.profile(&job);
+    f.inventory.record_intensity(job.preset_id, &CALM, TOOK).unwrap();
+    f.complete_next();
+    f.complete_next();
+    let job = f.job().unwrap();
+    f.preview(&job, &ok("[]", 80.0)).unwrap();
+    assert_eq!(job.path, "half.milk");
+
+    f.write("edited.milk", "new contents");
+    fs::remove_file(f.file("gone.milk")).unwrap();
+    f.rescan();
+    let names: Vec<_> = f.inventory.browsable().unwrap().into_iter().map(|p| p.name).collect();
+    assert_eq!(names, ["alpha", "Beta", "Zed"]);
+}
