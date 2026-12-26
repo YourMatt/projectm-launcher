@@ -138,6 +138,21 @@ pub fn divider() -> gtk::Box {
 
 /// A card's heading, with room for something at its end.
 pub fn heading(icon: gtk::Image, title: &str, description: Option<&gtk::Label>) -> gtk::Box {
+    heading_row(icon, &label(title, "card-title"), description)
+}
+
+/// A card heading with `beside` just after the title, on its line.
+pub fn heading_beside(icon: gtk::Image, title: &str, beside: &impl IsA<gtk::Widget>) -> gtk::Box {
+    let title = label(title, "card-title");
+    let line = gtk::Box::builder().spacing(10).build();
+    for widget in [title.upcast_ref::<gtk::Widget>(), beside.upcast_ref()] {
+        widget.set_valign(gtk::Align::BaselineFill);
+        line.append(widget);
+    }
+    heading_row(icon, &line, None)
+}
+
+fn heading_row(icon: gtk::Image, title: &impl IsA<gtk::Widget>, description: Option<&gtk::Label>) -> gtk::Box {
     let well = gtk::Box::builder().valign(gtk::Align::Center).hexpand(false).css_classes(["icon-well"]).build();
     icon.set_hexpand(true);
     well.append(&icon);
@@ -145,7 +160,7 @@ pub fn heading(icon: gtk::Image, title: &str, description: Option<&gtk::Label>) 
     let copy = column(2, "copy");
     copy.set_hexpand(true);
     copy.set_valign(gtk::Align::Center);
-    copy.append(&label(title, "card-title"));
+    copy.append(title);
     if let Some(description) = description {
         copy.append(description);
     }

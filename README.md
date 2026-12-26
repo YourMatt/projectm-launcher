@@ -5,7 +5,7 @@ visualizer, built for a Surface tablet running Debian and Phosh. It browses the 
 as animated previews, filters them by cost and intensity, and plays exactly one chosen preset in
 its own player.
 
-The full specification is the "ProjectM Launcher" Figma spec.
+The full specification is [SPECS.md](SPECS.md).
 
 ## Status
 

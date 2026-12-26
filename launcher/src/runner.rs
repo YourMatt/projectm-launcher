@@ -39,9 +39,9 @@ pub enum Step {
 #[derive(Debug, Clone, PartialEq)]
 pub enum StepState {
     ToDo,
-    /// With a note, which a count of the seconds so far is added to.
-    Running(String),
-    Done(String),
+    Running,
+    Done,
+    /// With what went wrong.
     Failed(String),
 }
 
@@ -243,8 +243,8 @@ impl Worker {
         let file = self.settings.presets_folder.join(&job.path);
 
         if job.preview {
-            self.step(Step::Thumbnail, StepState::Running(String::new()));
-            self.step(Step::Clip, StepState::Running(String::new()));
+            self.step(Step::Thumbnail, StepState::Running);
+            self.step(Step::Clip, StepState::Running);
             let staged = self.inventory.staged_files(job);
             let size = (previews.width, previews.height);
             let mut command = self.renderer(&file, size);
@@ -259,17 +259,16 @@ impl Worker {
                 self.step(Step::Clip, StepState::Failed(failure(&render.result).into()));
                 return Ok(());
             }
-            self.step(Step::Clip, StepState::Done(format!("10 s · {:.1} s", render.took.as_secs_f64())));
+            self.step(Step::Clip, StepState::Done);
         } else {
             if let Some(files) = earlier {
                 self.show_thumbnail(&files.thumb);
             }
-            self.step(Step::Clip, StepState::Done("10 s".into()));
+            self.step(Step::Clip, StepState::Done);
         }
 
-        let at_size = format!("at {} × {}", self.display.0, self.display.1);
         if job.profile {
-            self.step(Step::Profile, StepState::Running(at_size.clone()));
+            self.step(Step::Profile, StepState::Running);
             let mut command = self.renderer(&file, self.display);
             command.args(["--mesh", &format!("{}x{}", self.settings.mesh.0, self.settings.mesh.1)]);
             let render = self.render(command, time_limit(self.display), || ())?;
@@ -284,26 +283,26 @@ impl Worker {
             self.step(
                 Step::Profile,
                 match &render.result {
-                    RunResult::Finished(Summary { status: Status::Ok, .. }) => StepState::Done(at_size),
+                    RunResult::Finished(Summary { status: Status::Ok, .. }) => StepState::Done,
                     result => StepState::Failed(failure(result).into()),
                 },
             );
         } else {
-            self.step(Step::Profile, StepState::Done(at_size));
+            self.step(Step::Profile, StepState::Done);
         }
 
         if job.intensity {
-            self.step(Step::Intensity, StepState::Running(String::new()));
+            self.step(Step::Intensity, StepState::Running);
             let preview = self.inventory.preset(job.preset_id)?.and_then(|p| p.preview);
             if let Some(files) = preview.and_then(|p| p.files) {
                 let started = Instant::now();
                 let measures = intensity::measure(&files.clip, (previews.width, previews.height))
                     .map_err(|e| JobError::Environment(e.to_string()))?;
                 self.inventory.record_intensity(job.preset_id, &measures, started.elapsed())?;
-                self.step(Step::Intensity, StepState::Done(format!("{:.1} of 5", measures.score())));
+                self.step(Step::Intensity, StepState::Done);
             }
         } else {
-            self.step(Step::Intensity, StepState::Done(String::new()));
+            self.step(Step::Intensity, StepState::Done);
         }
         Ok(())
     }
@@ -324,7 +323,7 @@ impl Worker {
 
     /// Reads the file right away: it is moved once its clip is done.
     fn show_thumbnail(&self, file: &Path) {
-        self.step(Step::Thumbnail, StepState::Done(String::new()));
+        self.step(Step::Thumbnail, StepState::Done);
         if let Ok(texture) = gdk::Texture::from_filename(file) {
             self.send(Event::Thumbnail(texture));
         }

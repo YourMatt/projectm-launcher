@@ -355,10 +355,6 @@
     inset 0 0 0 0.67px rgba(255, 255, 255, 0.08);
 }
 
-.frame > .badge {
-  margin: 11.33px;
-}
-
 .thumbnail {
   filter: blur(0);
   transition: filter 600ms ease-out;
@@ -384,6 +380,13 @@
 .preset-path {
   font-size: 14px;
   color: #b0bfc9;
+}
+
+/* Seconds the current render has taken, at the end of the card's heading. */
+.elapsed {
+  font-size: 15.33px;
+  color: #b1bec9;
+  font-feature-settings: "tnum";
 }
 
 .steps {
@@ -440,9 +443,10 @@
   margin: 0 21.33px;
 }
 
+/* No padding: the strip runs to the card's edges, and places its tiles itself (see film.rs). */
 .film {
   min-height: 204px;
-  padding: 16px 21.33px 0;
+  margin-top: 16px;
 }
 
 .film-name {

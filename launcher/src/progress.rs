@@ -61,7 +61,9 @@ struct Building {
     meter: gtk::ProgressBar,
     meter_text: gtk::Label,
     now_rendering: gtk::Box,
-    position: gtk::Label,
+    /// Seconds since the current preset started rendering.
+    elapsed: gtk::Label,
+    elapsed_timer: RefCell<Option<glib::SourceId>>,
     thumbnail: Thumbnail,
     name: gtk::Label,
     path: gtk::Label,
@@ -100,11 +102,16 @@ impl Building {
             meter: gtk::ProgressBar::builder().css_classes(["meter"]).build(),
             meter_text: text("", "note"),
             now_rendering: column(0, "card"),
-            position: text("", "card-text"),
+            elapsed: text("", "elapsed"),
+            elapsed_timer: RefCell::default(),
             thumbnail,
             name: ellipsized("", "preset-name", gtk::pango::EllipsizeMode::End),
             path: ellipsized("", "preset-path", gtk::pango::EllipsizeMode::Middle),
-            steps: STEPS.map(|(_, name)| StepRow::new(name)),
+            // Only the profile has a note: the size it is measured at.
+            steps: STEPS.map(|(step, name)| {
+                let (width, height) = display_size();
+                StepRow::new(name, (step == Step::Profile).then(|| format!("(at {width} × {height})")))
+            }),
             film: Filmstrip::new(finished),
         })
     }
@@ -126,7 +133,7 @@ impl Building {
         content.append(&card);
 
         let card = &self.now_rendering;
-        card.append(&heading(icon!("wave", 23), "Now rendering", Some(&self.position)));
+        card.append(&heading_beside(icon!("wave", 23), "Now rendering", &self.elapsed));
         card.append(&divider());
         let picture = framed(&self.thumbnail.widget, (340, 227));
         let steps = column(12, "steps");
@@ -204,6 +211,7 @@ impl Building {
         screen.connect_destroy(move |_| {
             self.keep_awake(false);
             self.reset_steps();
+            self.stop_elapsed();
             // Waits, or a render would be left running when the app closes.
             if let Some(mut runner) = self.runner.take() {
                 runner.stop();
@@ -244,11 +252,15 @@ impl Building {
             Event::Thumbnail(texture) => {
                 self.thumbnail.show(&texture);
             }
-            Event::Completed(preset) => self.film.add(*preset),
+            Event::Completed(preset) => {
+                self.stop_elapsed();
+                self.film.add(*preset);
+            }
             Event::Finished => self.show_finished(),
             Event::Failed(message) => {
                 self.keep_awake(false);
                 self.reset_steps();
+                self.stop_elapsed();
                 self.paused.set(true);
                 say(&self.summary, &format!("The previews can’t be built: {message}"), true);
                 self.update_completion(true);
@@ -265,16 +277,34 @@ impl Building {
     }
 
     fn show_preset(&self, preset: &Preset) {
-        let progress = self.progress.get();
-        let position = progress.map(|p| format!("preset {} of {}", thousands(p.done + 1), thousands(p.total)));
-        let collection = Some(preset.collection.clone()).filter(|c| !c.is_empty());
-        let parts: Vec<String> = [collection, position].into_iter().flatten().collect();
-        self.position.set_label(&capitalized_if(parts.len() == 1, &parts.join(" · ")));
+        self.count_elapsed();
         self.name.set_label(&preset.name);
         self.name.set_tooltip_text(Some(&preset.name));
         self.path.set_label(&preset.path.replace('/', " / "));
         self.thumbnail.set_outdated();
         self.reset_steps();
+    }
+
+    /// Shows "1s" right away: the count is of the second the render is in. Ends by itself once
+    /// the screen is gone.
+    fn count_elapsed(&self) {
+        self.stop_elapsed();
+        let started = Instant::now();
+        let label = self.elapsed.downgrade();
+        let show = move || {
+            let Some(label) = label.upgrade() else { return glib::ControlFlow::Break };
+            label.set_label(&format!("{}s", started.elapsed().as_secs() + 1));
+            glib::ControlFlow::Continue
+        };
+        show();
+        self.elapsed_timer.replace(Some(glib::timeout_add_local(Duration::from_secs(1), show)));
+    }
+
+    /// Leaves the count where it got to.
+    fn stop_elapsed(&self) {
+        if let Some(timer) = self.elapsed_timer.take() {
+            timer.remove();
+        }
     }
 
     fn reset_steps(&self) {
@@ -503,57 +533,44 @@ struct StepRow {
     widget: gtk::Box,
     status: gtk::CenterBox,
     name: gtk::Label,
-    note: gtk::Label,
-    /// Counts the seconds while the step is running.
-    counter: RefCell<Option<glib::SourceId>>,
+    /// Shown once the step has started.
+    note: Option<gtk::Label>,
 }
 
 impl StepRow {
-    fn new(name: &str) -> Self {
+    fn new(name: &str, note: Option<String>) -> Self {
         let status = gtk::CenterBox::builder().valign(gtk::Align::Center).css_classes(["status"]).build();
         let name = label(name, "step-name");
-        let note = ellipsized("", "preset-path", gtk::pango::EllipsizeMode::End);
-        let widget = gtk::Box::builder().spacing(11).css_classes(["step"]).build();
+        let note = note.map(|note| ellipsized(&note, "preset-path", gtk::pango::EllipsizeMode::End));
+        // Closer to its note than to its status.
+        status.set_margin_end(6);
+        let widget = gtk::Box::builder().spacing(5).css_classes(["step"]).build();
         widget.append(&status);
         widget.append(&name);
-        widget.append(&note);
-        Self { widget, status, name, note, counter: RefCell::default() }
+        if let Some(note) = &note {
+            widget.append(note);
+        }
+        Self { widget, status, name, note }
     }
 
     fn show(&self, state: &StepState) {
-        let (icon, class, note) = match state {
-            StepState::ToDo => (None, "to-do", ""),
-            StepState::Running(note) => (Some(icon!("running", 20)), "running", note.as_str()),
-            StepState::Done(note) => (Some(icon!("check", 12)), "done", note.as_str()),
-            StepState::Failed(note) => (None, "failed", note.as_str()),
+        let (icon, class) = match state {
+            StepState::ToDo => (None, "to-do"),
+            StepState::Running => (Some(icon!("running", 20)), "running"),
+            StepState::Done => (Some(icon!("check", 12)), "done"),
+            StepState::Failed(_) => (None, "failed"),
         };
         self.status.set_center_widget(icon.as_ref());
         self.widget.set_css_classes(&["step", class]);
-        self.note.set_label(note);
-        self.name.set_tooltip_text(Some(note).filter(|n| !n.is_empty()));
-        if let Some(counter) = self.counter.take() {
-            counter.remove();
+        if let Some(note) = &self.note {
+            note.set_visible(*state != StepState::ToDo);
         }
-        if let StepState::Running(note) = state {
-            self.count_seconds(note);
-        }
-    }
-
-    /// Shows "(1s)" right away: the count is of the second the step is in. Ends by itself once
-    /// the screen is gone.
-    fn count_seconds(&self, note: &str) {
-        let started = Instant::now();
-        let note = note.to_owned();
-        let label = self.note.downgrade();
-        let show = move || {
-            let Some(label) = label.upgrade() else { return glib::ControlFlow::Break };
-            let seconds = started.elapsed().as_secs() + 1;
-            label.set_label(format!("{note} ({seconds}s)").trim_start());
-            glib::ControlFlow::Continue
+        // What went wrong is there on hovering, not written out.
+        let failure = match state {
+            StepState::Failed(failure) => Some(capitalized(failure)),
+            _ => None,
         };
-        show();
-        let counter = glib::timeout_add_local(Duration::from_secs(1), show);
-        self.counter.replace(Some(counter));
+        self.name.set_tooltip_text(failure.as_deref());
     }
 }
 
@@ -561,10 +578,6 @@ fn ellipsized(text: &str, class: &str, mode: gtk::pango::EllipsizeMode) -> gtk::
     let label = label(text, class);
     label.set_ellipsize(mode);
     label
-}
-
-fn capitalized_if(condition: bool, text: &str) -> String {
-    if condition { capitalized(text) } else { text.into() }
 }
 
 /// The size of the tablet's own screen in physical pixels, in landscape: what performance is
