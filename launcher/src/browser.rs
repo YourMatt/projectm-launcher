@@ -5,9 +5,11 @@
 //! Only presets that have been through the whole inventory are shown or counted (see
 //! [`Inventory::browsable`]), so every tile has a thumbnail and a clip.
 
+use crate::details::{self, Details, Facts};
 use crate::estimate::thousands;
 use crate::film::{Decoder, FRAME_TIME};
 use crate::gradient_label::GradientLabel;
+use crate::player::{self, Screen};
 use crate::range::RangeSlider;
 use crate::scroller::scroller;
 use crate::storage::data_dir;
@@ -53,6 +55,7 @@ pub fn screen() -> Result<gtk::Widget, Error> {
     root.connect_destroy(move |_| {
         if let Some(browser) = keep.take() {
             browser.stop_preview();
+            browser.details.take();
         }
     });
     Ok(root.upcast())
@@ -64,6 +67,8 @@ pub fn screen() -> Result<gtk::Widget, Error> {
 struct Item {
     id: i64,
     name: String,
+    /// Within the presets folder.
+    path: String,
     /// Name and path in lower case, for the search.
     haystack: String,
     thumb: PathBuf,
@@ -73,7 +78,21 @@ struct Item {
     intensity: u8,
     flashing: bool,
     favorite: Cell<bool>,
-    last_launched: Option<i64>,
+    last_launched: Cell<Option<i64>>,
+    about: About,
+}
+
+/// What the details pane shows beyond the tile's own.
+#[derive(Debug, Clone, Copy, Default)]
+struct About {
+    /// The size the profile measured at.
+    size: (u32, u32),
+    est_fps: Option<f64>,
+    cpu_ms: Option<f64>,
+    gpu_ms: Option<f64>,
+    score: f64,
+    color_change_level: f64,
+    motion_level: f64,
 }
 
 impl Item {
@@ -82,17 +101,29 @@ impl Item {
         let preview = preset.preview?;
         let files = preview.files?;
         let intensity = preview.intensity?;
+        let profile = preset.profile.as_ref();
+        let about = About {
+            size: profile.map_or((0, 0), |p| (p.width, p.height)),
+            est_fps: profile.and_then(|p| p.est_fps),
+            cpu_ms: profile.and_then(|p| p.cpu_ms).map(|ms| ms.avg),
+            gpu_ms: profile.and_then(|p| p.gpu_ms).map(|ms| ms.avg),
+            score: intensity.score,
+            color_change_level: intensity.measures.color_change_level(),
+            motion_level: intensity.measures.motion_level(),
+        };
         Some(Self {
             id: preset.id,
             haystack: format!("{} {}", preset.name, preset.path).to_lowercase(),
             name: preset.name,
             thumb: files.thumb,
             clip: files.clip,
-            cost: preset.profile.and_then(|p| p.cost(fps)),
+            cost: profile.and_then(|p| p.cost(fps)),
+            about,
             intensity: intensity.score.round().clamp(1.0, 5.0) as u8,
             flashing: intensity.flashing_warning(),
             favorite: Cell::new(preset.favorite),
-            last_launched: preset.last_launched_at,
+            last_launched: Cell::new(preset.last_launched_at),
+            path: preset.path,
         })
     }
 
@@ -136,8 +167,8 @@ impl Filters {
         match self.list {
             Some(List::Favorites) => items.iter().filter(|i| i.favorite.get()).cloned().collect(),
             Some(List::Recents) => {
-                let mut launched: Vec<_> = items.iter().filter(|i| i.last_launched.is_some()).cloned().collect();
-                launched.sort_by_key(|i| std::cmp::Reverse(i.last_launched));
+                let mut launched: Vec<_> = items.iter().filter(|i| i.last_launched.get().is_some()).cloned().collect();
+                launched.sort_by_key(|i| std::cmp::Reverse(i.last_launched.get()));
                 launched.truncate(RECENTS);
                 launched
             }
@@ -424,6 +455,10 @@ struct Browser {
     syncing: Cell<bool>,
     /// Set once the screen is shown and GTK's own first focus has been undone.
     ready: Cell<bool>,
+    /// The details pane, while open, and the preset it shows.
+    details: RefCell<Option<(Rc<Details>, Rc<Item>)>>,
+    /// The screen last chosen for the player.
+    screen: Cell<Screen>,
 
     /// Not kept by the browser, so that the screen going away lets go of it.
     root: glib::WeakRef<gtk::Overlay>,
@@ -513,6 +548,8 @@ impl Browser {
             search_timer: RefCell::default(),
             syncing: Cell::default(),
             ready: Cell::default(),
+            details: RefCell::default(),
+            screen: Cell::default(),
             root: glib::WeakRef::new(),
             search: gtk::Text::builder().placeholder_text("Search presets").hexpand(true).width_chars(1).max_width_chars(1).build(),
             system,
@@ -732,6 +769,10 @@ impl Browser {
             #[upgrade_or]
             glib::Propagation::Proceed,
             move |_, key, _, _| {
+                if key == gdk::Key::Escape && this.details.borrow().is_some() {
+                    this.close_details();
+                    return glib::Propagation::Stop;
+                }
                 if key == gdk::Key::Escape && this.popup.is_visible() {
                     this.close_popup();
                     return glib::Propagation::Stop;
@@ -967,10 +1008,28 @@ impl Browser {
             weak_tile,
             move |heart| {
                 if let Some(tile) = weak_tile.upgrade() {
-                    this.set_favorite(&tile, heart.is_active());
+                    this.set_favorite(&tile.item, heart.is_active());
                 }
             }
         ));
+
+        // A tap opens the details. The heart takes its own taps, and a hold that played the
+        // preview claims the touch, so neither opens them.
+        let tap = gtk::GestureClick::builder().button(gdk::BUTTON_PRIMARY).build();
+        tap.connect_released(glib::clone!(
+            #[weak(rename_to = this)]
+            self,
+            #[strong]
+            weak_tile,
+            move |_, presses, _, _| {
+                if presses == 1
+                    && let Some(tile) = weak_tile.upgrade()
+                {
+                    this.open_details(tile.item.clone());
+                }
+            }
+        ));
+        tile.widget.add_controller(tap);
 
         let hover = gtk::EventControllerMotion::new();
         hover.connect_enter(glib::clone!(
@@ -1032,17 +1091,31 @@ impl Browser {
         tile.widget.add_controller(hold);
     }
 
-    fn set_favorite(&self, tile: &Rc<Tile>, favorite: bool) {
-        if tile.item.favorite.get() == favorite {
+    /// Saves a favorite, and shows it on the preset's tile and in the details pane.
+    fn set_favorite(&self, item: &Rc<Item>, favorite: bool) {
+        if item.favorite.get() == favorite {
             return;
         }
-        if let Err(e) = self.inventory.borrow_mut().set_favorite(tile.item.id, favorite) {
+        let saved = self.inventory.borrow_mut().set_favorite(item.id, favorite);
+        if let Err(e) = &saved {
             eprintln!("projectm-launcher: the favorite can’t be saved: {e}");
-            tile.heart.set_active(!favorite);
+        } else {
+            item.favorite.set(favorite);
+        }
+        // Either way the hearts show what is saved.
+        let favorite = item.favorite.get();
+        for tile in self.tiles.borrow().iter().filter(|t| Rc::ptr_eq(&t.item, item)) {
+            tile.heart.set_active(favorite);
+            tile.show_favorite(favorite);
+        }
+        if let Some((details, shown)) = self.details.borrow().as_ref()
+            && Rc::ptr_eq(shown, item)
+        {
+            details.show_favorite(favorite);
+        }
+        if saved.is_err() {
             return;
         }
-        tile.item.favorite.set(favorite);
-        tile.show_favorite(favorite);
         // Un-favoriting takes it off the Favorites list.
         if self.filters.get().list == Some(List::Favorites) && !favorite {
             self.refresh(true);
@@ -1050,7 +1123,8 @@ impl Browser {
     }
 
     fn preview(&self, tile: &Rc<Tile>) {
-        if self.playing.borrow().as_ref().is_some_and(|p| Rc::ptr_eq(p, tile)) || self.popup.is_visible() {
+        let covered = self.popup.is_visible() || self.details.borrow().is_some();
+        if self.playing.borrow().as_ref().is_some_and(|p| Rc::ptr_eq(p, tile)) || covered {
             return;
         }
         self.stop_preview();
@@ -1108,6 +1182,132 @@ impl Browser {
         }
     }
 
+    // ---- Details ----
+
+    fn open_details(self: &Rc<Self>, item: Rc<Item>) {
+        let Some(root) = self.root.upgrade() else { return };
+        if self.details.borrow().is_some() {
+            return;
+        }
+        self.close_popup();
+        self.stop_preview();
+        let fps = self.settings.borrow().fps;
+        let about = item.about;
+        let details = Rc::new(Details::new(Facts {
+            name: item.name.clone(),
+            file: item.path.replace('/', " / "),
+            thumb: item.thumb.clone(),
+            clip: item.clip.clone(),
+            favorite: item.favorite.get(),
+            cards: [
+                details::load_card(item.cost, about.est_fps, about.cpu_ms, about.gpu_ms, fps),
+                details::frame_rate_card(about.est_fps, about.size, fps),
+                details::intensity_card(about.score, about.color_change_level, about.motion_level),
+            ],
+        }));
+        details.arrange(self.landscape.get().unwrap_or(false));
+
+        let close = glib::clone!(
+            #[weak(rename_to = this)]
+            self,
+            move || this.close_details()
+        );
+        let tap = gtk::GestureClick::new();
+        let on_tap = close.clone();
+        let weak = Rc::downgrade(&details);
+        tap.connect_released(move |_, _, x, y| {
+            if weak.upgrade().is_some_and(|details| details.is_dim(x, y)) {
+                on_tap();
+            }
+        });
+        details.layer.add_controller(tap);
+        details.close.connect_clicked(move |_| close());
+        details.heart.connect_toggled(glib::clone!(
+            #[weak(rename_to = this)]
+            self,
+            #[strong]
+            item,
+            move |heart| this.set_favorite(&item, heart.is_active())
+        ));
+        details.start.connect_clicked(glib::clone!(
+            #[weak(rename_to = this)]
+            self,
+            #[strong]
+            item,
+            move |_| this.start_preset(&item)
+        ));
+        let chosen = self.screen.get();
+        details.this_screen.set_active(chosen == Screen::This);
+        details.external.set_active(chosen == Screen::External);
+        for (button, screen) in [(&details.this_screen, Screen::This), (&details.external, Screen::External)] {
+            button.connect_toggled(glib::clone!(
+                #[weak(rename_to = this)]
+                self,
+                move |button| {
+                    if button.is_active() {
+                        this.screen.set(screen);
+                    }
+                }
+            ));
+        }
+        // The screen choice only means something with a second screen, which may come and go.
+        if let Some(display) = gdk::Display::default() {
+            let monitors = display.monitors();
+            let screens = details.screens.downgrade();
+            let show = move |monitors: &gio::ListModel| {
+                if let Some(screens) = screens.upgrade() {
+                    screens.set_visible(monitors.n_items() > 1);
+                }
+            };
+            show(&monitors);
+            let handler = Cell::new(Some(monitors.connect_items_changed(move |monitors, _, _, _| show(monitors))));
+            let monitors = monitors.downgrade();
+            details.layer.connect_destroy(move |_| {
+                if let (Some(monitors), Some(handler)) = (monitors.upgrade(), handler.take()) {
+                    monitors.disconnect(handler);
+                }
+            });
+        }
+
+        root.add_overlay(&details.layer);
+        self.details.replace(Some((details, item)));
+    }
+
+    fn close_details(&self) {
+        let Some((details, _)) = self.details.take() else { return };
+        details.stop();
+        if let Some(root) = self.root.upgrade() {
+            root.remove_overlay(&details.layer);
+        }
+    }
+
+    /// Starts the player on the preset, or switches the open player to it, and notes the launch
+    /// for Recents.
+    fn start_preset(&self, item: &Rc<Item>) {
+        let settings = self.settings.borrow().clone();
+        let screen = match self.details.borrow().as_ref() {
+            Some((details, _)) if details.screens.is_visible() => self.screen.get(),
+            _ => Screen::This,
+        };
+        let scale = self.root.upgrade().map_or(1.0, |root| surface_scale(&root));
+        if let Err(e) = player::play(&settings.presets_folder.join(&item.path), &settings, screen, scale) {
+            eprintln!("projectm-launcher: the player can’t be started: {e}");
+            if let Some((details, _)) = self.details.borrow().as_ref() {
+                details.start.set_label("The player can’t be started");
+                details.start.set_sensitive(false);
+            }
+            return;
+        }
+        match self.inventory.borrow_mut().record_launch(item.id) {
+            Ok(()) => item.last_launched.set(Some(glib::real_time() / 1000)),
+            Err(e) => eprintln!("projectm-launcher: the launch can’t be saved: {e}"),
+        }
+        self.close_details();
+        if self.filters.get().list == Some(List::Recents) {
+            self.refresh(false);
+        }
+    }
+
     // ---- Columns ----
 
     fn set_landscape(&self, landscape: bool) {
@@ -1128,6 +1328,9 @@ impl Browser {
         }
         scale.set_value(-(columns as f64));
         self.apply_columns(columns);
+        if let Some((details, _)) = self.details.borrow().as_ref() {
+            details.arrange(landscape);
+        }
     }
 
     fn choose_columns(&self, columns: usize) {
@@ -1259,7 +1462,9 @@ mod tests {
             intensity,
             flashing,
             favorite: Cell::new(favorite),
-            last_launched: launched,
+            last_launched: Cell::new(launched),
+            path: format!("folder/{name}.milk"),
+            about: About::default(),
         })
     }
 

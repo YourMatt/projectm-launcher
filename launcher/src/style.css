@@ -746,8 +746,9 @@ scale.columns > marks > mark > label,
 
 /* ---- Filters popup ---- */
 
+/* Clear just below the header, darkening towards the bottom. */
 .scrim {
-  background-color: rgba(6, 9, 12, 0.45);
+  background-image: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.9) 100%);
 }
 
 .filters {
@@ -834,4 +835,100 @@ scale.columns > marks > mark > label,
 
 .filters switch > image {
   color: transparent;
+}
+
+/* ---- Details pane ---- */
+
+/* Clear at the top, darkening towards the bottom. */
+.details-dim {
+  background-image: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.9) 100%);
+}
+
+.details {
+  margin: 16.67px;
+  padding: 26.67px;
+  border: 1px solid transparent;
+  border-radius: 21.33px;
+  background-image:
+    linear-gradient(180deg, #373d46 0%, #2b3239 6%, #1d2229 100%),
+    linear-gradient(180deg, #959fab 0%, #56616c 44%, #22272f 100%);
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  box-shadow:
+    0 12px 26.67px rgba(3, 5, 8, 0.75),
+    inset 0 1.33px 1.33px rgba(219, 230, 240, 0.18);
+}
+
+.details-title {
+  font-size: 29.33px;
+  font-weight: 700;
+  letter-spacing: -0.53px;
+  color: #f2f6fb;
+}
+
+.details-file {
+  font-size: 15.33px;
+  color: #b1bec9;
+}
+
+.details-heart {
+  min-width: 50.67px;
+  min-height: 50.67px;
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  -gtk-icon-shadow: 0 2.67px 4.67px rgba(7, 10, 16, 0.65);
+}
+
+.details-heart:hover {
+  filter: brightness(1.08);
+}
+
+.details-heart:active {
+  filter: brightness(0.85);
+}
+
+.raised.square.details-close {
+  min-width: 50.67px;
+  min-height: 50.67px;
+  border-radius: 12px;
+}
+
+.details-clip {
+  border-radius: 14.67px;
+  box-shadow: 0 6.67px 16px rgba(3, 5, 8, 0.6);
+}
+
+.detail-card {
+  padding: 14.67px 16px;
+}
+
+.meter.thin > trough,
+.meter.thin > trough > progress {
+  min-height: 8px;
+  border-radius: 4px;
+}
+
+.meter.thin {
+  margin-top: 4px;
+}
+
+.meter-end {
+  font-size: 10.67px;
+  font-weight: 500;
+  color: #96a3b0;
+}
+
+.screen-switch > .segment {
+  min-width: 93.33px;
+  min-height: 64px;
+  font-size: 12px;
+}
+
+.raised.start.details-start {
+  min-height: 74.67px;
+  margin-top: 0;
+  font-size: 17.33px;
+  font-weight: 700;
 }

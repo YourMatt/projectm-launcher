@@ -251,8 +251,19 @@ impl IntensityMeasures {
     /// Intensity from 1 (mellow) to 5 (intense). The constants come from the 2026-12-16
     /// calibration and stay fixed, so scores don't shift as the inventory grows.
     pub fn score(&self) -> f64 {
-        let raw = 0.5 * (self.color_change.ln_1p() - 1.687) / 0.991 + 0.5 * (self.motion.ln_1p() - 2.228) / 0.899;
+        let raw = 0.5 * self.color_change_level() + 0.5 * self.motion_level();
         (1.15 * raw + 2.54).clamp(1.0, 5.0)
+    }
+
+    /// How the color change compares with the calibration presets: their average is 0, and each
+    /// step of 1 is one standard deviation.
+    pub fn color_change_level(&self) -> f64 {
+        (self.color_change.ln_1p() - 1.687) / 0.991
+    }
+
+    /// How the motion compares with the calibration presets, like [`Self::color_change_level`].
+    pub fn motion_level(&self) -> f64 {
+        (self.motion.ln_1p() - 2.228) / 0.899
     }
 }
 

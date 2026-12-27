@@ -3,13 +3,16 @@
 mod audio;
 mod awake;
 mod browser;
+mod details;
 mod estimate;
 mod film;
 mod gradient_label;
 mod intensity;
 mod onboarding;
+mod player;
 mod progress;
 mod range;
+mod ratio_bin;
 mod runner;
 mod scroller;
 mod storage;

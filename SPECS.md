@@ -39,22 +39,10 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
 
 ### F1 — Preset browser
 
-- Grid of preset thumbnails, with the preview clip playing on hover or selection.
-- **Touch preview:** touchscreens have no hover, so **pressing and holding** a tile plays its preview. It plays while the finger stays down and stops on release. Releasing after a hold does not launch the preset.
-- **Info button:** each tile has a small info button in a corner. Tapping it opens a details view for that preset:
-  - a larger preview clip, playing automatically
-  - name, folder and file name
-  - cost: CPU and GPU time, estimated max frame rate, light / medium / heavy tag
-  - intensity score and its measures, plus the flashing warning if any
-  - render status, including the shader error if the preset is broken
-  - a **Favorite** toggle
-  - a **Launch** button
-- Search by name; group by folder (e.g. Cream of the Crop).
-- Filters: favorites only, cost (light / medium / heavy), intensity (mellow ↔ intense slider), "flashing" warning, hide broken.
-- **Favorite star:** tiles of favorite presets show a small star badge.
-- Sort by name, cost, intensity or recently launched.
-- **Recently launched view:** a second view next to the main grid, listing the presets you have launched, most recent first. Uses the same tiles (preview, info button, favorite star), each labeled with when it was last launched, e.g. "2 hours ago". Tapping a tile launches the preset again.
-- Shows render status per preset: not yet rendered, rendered, broken.
+- Grid of preset thumbnails, with the preview clip playing on hover.
+- **Touch preview:** touchscreens have no hover, so **pressing and holding** a tile plays its preview. It plays while the finger stays down and stops on release. Releasing after a hold does not open the details.
+- **Details:** tapping a tile opens the details pane for that preset (see Details pane below).
+- Broken presets are always hidden; there is no option to show them.
 - Header
   - Search fields
     - Allows keyword search matching all words of any order.
@@ -72,6 +60,45 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
   - Preferences button
 - Results
   - Display all results in a grid view. Initial view after loading or changing the search or filters, should include only a maximum of 20 rows of results. If there are more results, include a text link without standard button chrome, centered below the results that states, "Load more". Pressing loads in another set of 20 rows.
+  - Tiles are displayed for each preset, containing:
+    - Thumbnail image. Long press shows the animation clip.
+    - Preset title. This is cropped to available size, showing ellipses before overflow. At very small sizes where only a few characters would display, the title is omitted entirely.
+    - Favorite status. This is a heart icon, which can be used to toggle favorite status at any time.
+    - Tapping the tile opens the details pane.
+  - Details pane
+    - Opens as a modal centered over the viewport.
+      - In both orientations, it spans the viewport width less 25 px on the left and right (mockup px; about 17 px in the app), and its height hugs the contents.
+    - Title shows the preset name. To the right are a heart-shaped favorite toggle and a close x button.
+    - A hero banner is displayed, showing the clip animation playing on repeat.
+      - In landscape orientation, place the preview on the left, below the title row.
+      - In portrait orientation, display across the top of the modal, left to right edge (minus padding).
+    - Show all preset details in an informational area, to the right of the clip if landscape, or below if portrait.
+      - In landscape orientation, the info cards, screen selector and Start preset button are stacked in a fixed-width column to the right of the clip.
+      - Split into cards that represent:
+        - System load
+          - Title will be "Light", "Moderate", or "Heavy".
+            - The cost tag (F5) at the chosen frame rate: Light, Medium and Heavy, with Medium shown as "Moderate".
+          - Provides meter from Light to Heavy.
+            - The busier of CPU and GPU as a share of the time each frame has at the chosen frame rate, from 0 to 200%.
+          - Lists CPU and GPU demand.
+            - Each as a share of the frame time, e.g. "CPU 57% · GPU 29%".
+        - Frame rate
+          - Title will be "Low", "Medium", or "High".
+            - High when the estimated frame rate is at least 1.5 times the chosen frame rate, Medium when it reaches the chosen rate, Low below it.
+          - Provides meter from Choppy to Smooth.
+            - From 0 to 60 fps, the screen's refresh rate.
+          - Lists FPS at resolution.
+        - Intensity
+          - Title will be "Low", "Moderate", or "High".
+            - From the intensity score rounded as in the filter: 1–2 Low, 3 Moderate, 4–5 High.
+          - Provides meter from "Mellow to Intense".
+            - The score out of 5.
+          - Lists color changes and motion changes.
+            - Each as low, medium or high compared with the calibration presets (more than half a standard deviation below or above their average), e.g. "Color change low · motion high".
+    - Include a "Start preset" button. If an external screen is attached, also include a control that allows start on current screen, remote screen, or both.
+      - Starting closes the pane and records the launch for Recents. If the player is already open on the same screen, it switches to the preset (F2).
+      - The control appears and disappears as screens are attached and removed. "Both" is shown but disabled until the player can show on two screens at once (F9).
+    - Closes with the x button, a tap on the dim around the modal, or Escape.
 - Footer
   - At the far left, an icon button that randomizes the results. When pressed, the current results view is reset with a randomized order for the given search or filter. It scrolls to the top and resets to the default number of rows of results.
   - To its right, display the number of presets that match the current search or filter.
@@ -79,13 +106,16 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
     - Meter allows movement where left means smaller and right means bigger, so actual column count ranges from more to less from left to right.
       - In portrait, range from 10 to 3 with default of 4.
       - In landscape, range from 16 to 4 with default of 6.
+  - If a preset is currently playing, display in the center, the preset name with a button to stop playback.
 
 ### F2 — Single-preset launch
 
 - Selecting a preset opens the launcher's player showing only that preset, full screen.
 - If the player is already open, it switches to the new preset without restarting.
 - The preset stays on screen indefinitely: no timed switching, no shuffle, no beat-triggered cuts, no idle screen at start.
-- Touch controls: tapping the visualization shows a small bar at the top with **Close**; it hides again after a few seconds.
+- Touch controls: tapping the visualization shows a controls at the top-right. It hides again after a few seconds.
+  - A heart icon allows marking the preset as a favorite.
+  - A close button stops playback.
 
 ### F3 — Saved settings
 
@@ -166,25 +196,23 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
 
 - Matches the Phosh desktop, and libadwaita's adaptive widgets suit a tablet used in landscape, portrait, touch-only or with the Type Cover.
 - **Reach:** the tablet is mounted so the top of the screen is easier to reach than the bottom. Put controls in the header bar or near the top of each view and dialog, in both orientations. Avoid bottom bars and bottom sheets.
-- Preset browser: `GtkGridView` showing thumbnails, so only the visible items are created, which matters with about 14,000 presets.
-- Preview clips: `GtkVideo` / `GtkMediaFile`, which plays through GStreamer. H.264 playback needs the GStreamer libav plugin, which is already installed.
+- Preset browser: a custom grid widget, since the **Load more** link has to sit below the results. Results show 20 rows at a time, and thumbnails are loaded only for tiles near the view and released far from it, which matters with about 14,000 presets.
+- Preview clips: decoded by an ffmpeg child process into textures, in the browser and the progress screen's filmstrip. `GtkMediaFile` isn't used: with GTK 4.24, releasing one breaks the window's OpenGL context so that it stops redrawing.
 - Settings: an `AdwPreferencesDialog` for the presets folder, preview audio, audio source, performance and display options.
 - **Preferences header:** **All presets** (back) on the left, the app name in the middle, and **Save preferences** on the right. No footer, following the reach rule above. There is no separate Cancel: going back with unsaved changes asks whether to discard them.
 - **Cleanup in preferences:** a "Maintenance" group in the preferences dialog, visible only when there are inactive presets. It shows e.g. "312 inactive presets · 128 MB" and a **Remove** button. A confirmation dialog follows (floating, buttons at the top). Removing deletes their clips, thumbnails and database records.
 - The disk-space figure is the total size of the inactive presets' clip and thumbnail files only; the space saved in the database is not counted.
 - **Preview playback triggers:**
   - Mouse: `GtkEventControllerMotion` on each tile; start on enter, stop on leave.
-  - Touch: `GtkGestureLongPress` on each tile with `touch-only` set, so a mouse still uses hover. Start playback on `pressed`; stop on the gesture's `end` or `cancelled`. Claim the touch sequence on `pressed`, so lifting the finger isn't also treated as a tap that launches the preset.
+  - Touch: `GtkGestureLongPress` on each tile with `touch-only` set, so a mouse still uses hover. Start playback on `pressed`; stop on the gesture's `end` or `cancelled`. Claim the touch sequence on `pressed`, so lifting the finger isn't also treated as a tap that opens the details.
   - Moving the finger before the hold delay cancels the long press, so swiping still scrolls the grid normally.
-  - Long press is GTK's usual touch stand-in for right-click. Since it plays previews here, per-preset actions go through the tile's **info button** instead.
-- **Info button:** a flat, circular `GtkButton` overlaid on a tile corner with `GtkOverlay`. Small visually, but with a hit area of about 40 px so it's easy to tap. The button claims its own presses, so tapping or holding it never launches the preset or starts the tile's preview.
-- **Details view:** an `AdwDialog` with `presentation-mode` set to floating, so it never appears as a bottom sheet. **Favorite** and **Launch** go at the top of the dialog.
-- **Favorite toggle:** a `GtkToggleButton` with the standard star icons (`starred-symbolic` / `non-starred-symbolic`). Saved to the database as soon as it's tapped; no separate save step.
-- **Star badge on tiles:** a `starred-symbolic` icon overlaid on the tile corner opposite the info button. Display only, not tappable, so it can't be confused with the info button. Bound to the preset's favorite flag, so it appears or disappears as soon as the toggle changes in the details view.
-- **Views:** an `AdwViewStack` with two pages, **All presets** and **Recently launched**. Switched with an `AdwViewSwitcher` in the header bar in both landscape and portrait; no bottom switcher bar.
-- **History data:** the launcher sets the preset's last-launched time in the database on every launch. The Recently launched view is that list sorted newest first, limited to the 50 most recent. Each preset appears once, at its latest launch.
-- **Favorites filter:** a toggle in the filter bar. Implemented as a `GtkCustomFilter` in the grid's `GtkFilterListModel`, combined with the other filters; it is re-evaluated when a favorite changes, so un-favoriting a preset removes it from the filtered grid.
-  - Only one preview plays at a time, using a single shared player, to keep video decoding light on this GPU.
+  - Long press is GTK's usual touch stand-in for right-click. Since it plays previews here, per-preset actions go through the details view, opened by tapping the tile.
+- **Tile tap:** a `GtkGestureClick` on the tile opens the details view. The tile's favorite heart claims its own presses, so tapping it toggles the favorite without opening the details.
+- **Details view:** a modal over the dimmed browser (see Details pane). It never appears as a bottom sheet. The favorite heart and close button are in its title row.
+- **Favorite toggle:** a heart-shaped `GtkToggleButton`, on each tile and in the details view. Saved to the database as soon as it's tapped; no separate save step. Both stay in step when either one changes.
+- **History data:** the launcher sets the preset's last-launched time in the database on every launch. The **Recents** list is that list sorted newest first, limited to the 50 most recent. Each preset appears once, at its latest launch.
+- **Favorites list:** un-favoriting a preset while the Favorites list is shown removes it from the results.
+  - Only one preview plays at a time, to keep video decoding light on this GPU.
 - Playback runs in a separate player process started by the launcher, like the background renderer (see Player).
 - Installed on the device: GTK 4.24 and libadwaita 1.10, new enough for `AdwPreferencesDialog` (libadwaita 1.5+); Rust 1.99 and Cargo (Debian packages) plus libclang for binding generation. Not yet installed: the GTK4 / libadwaita development packages. libprojectM 4 is built (see Target environment).
 - **Code layout:** one Cargo workspace with three programs (launcher, player, renderer) and a shared library crate that wraps libprojectM 4 and holds the common settings and preset-loading code. A second library crate, `projectm-inventory`, holds the launcher's database (see Output formats and storage). Player and renderer stay separate processes for crash isolation.
@@ -294,7 +322,7 @@ Background only: since the own player was chosen (2026-12-16), the launcher no l
 ### Preview audio (F3, F4, F8)
 
 - **Bundled default:** `assets/audio/default-preview.wav` in the repo, installed with the app (e.g. under `/usr/share/projectm-launcher/`). Always available, so the inventory can start even if the user skips choosing a clip.
-- **Choosing a clip:** a button that opens the standard GTK file picker, filtered to audio files (WAV, FLAC, MP3, Ogg and similar), next to the clip's name and a play button (`GtkMediaFile`) to hear it. Same pattern as choosing the presets folder.
+- **Choosing a clip:** a button that opens the standard GTK file picker, filtered to audio files (WAV, FLAC, MP3, Ogg and similar), next to the clip's name and a play button (played with `ffplay`) to hear it. Same pattern as choosing the presets folder.
 - **Stored as a copy:** the launcher converts the chosen file with ffmpeg to a WAV in the app's data folder, since the renderer reads WAV only. Moving or deleting the original then doesn't affect the inventory.
 - **Length:** previews use the first 10 s. A shorter clip is looped to 10 s. The app shows this when the clip is chosen.
 - **Changing the audio later:** every preview clip, thumbnail and intensity score depends on it, so all become out of date. The launcher asks before re-rendering, with the time and disk estimate (see Preview size; about 14 hours for the default folder at 600×400, since cost profiles are kept), and re-renders in the background. Old previews stay visible until each one is replaced. Keeping the default track avoids this entirely.
@@ -385,7 +413,7 @@ The launcher runs the steps itself, so it knows which one is active without extr
   - New or changed presets are queued for rendering.
 - **Removed presets are kept, marked inactive:**
   - When a preset disappears from the folder, its database record, clip and thumbnail are kept; the record is only flagged **inactive**.
-  - Inactive presets are hidden from the grid and the Recently launched view, since they can't be launched. Their favorite flag and history are kept.
+  - Inactive presets are hidden from the results, including Recents, since they can't be launched. Their favorite flag and history are kept.
   - If the preset appears again, it is re-enabled as it was, with no re-rendering, unless its contents changed.
   - Main purpose: if the user moves the presets folder and hasn't yet updated the location in the launcher, every preset goes inactive. Updating the location brings them all back without re-rendering thousands of clips.
 - **Matching presets:** a preset is identified by its path **relative to the presets folder** (e.g. `presets_cream_of_the_crop/name.milk`), not its full path, so moving the whole folder still matches. Whether it changed is decided by a hash of the file's contents, not its modification time, because moving or copying a folder to another drive can reset modification times and would otherwise trigger a full re-render.
@@ -431,7 +459,7 @@ The launcher runs the steps itself, so it knows which one is active without extr
 | Thumbnail | JPEG, same size as the clip | \~35 KB average at 600×400 (20-preset test) | \~490 MB |
 | GIF (rejected) | GIF | 2–5 MB | 30–70 GB, heavy color banding |
 
-- **Decided 2026-12-16:** clips are encoded at CRF 30 and have no audio track. Rendered fresh, CRF 30 clips were 34–52% smaller than CRF 26, with no visible difference at preview size (side-by-side reel of 6 presets). Every clip would carry the same preview audio, so the browser plays the preview audio file itself, starting with the clip and looping with it (both are 10 s). Both are now the renderer's defaults; `--clip-audio` adds the audio back for test reels.
+- **Decided 2026-12-16:** clips are encoded at CRF 30 and have no audio track. Rendered fresh, CRF 30 clips were 34–52% smaller than CRF 26, with no visible difference at preview size (side-by-side reel of 6 presets). Every clip would carry the same preview audio, so clips have none, and the browser plays them silently. Both are now the renderer's defaults; `--clip-audio` adds the audio back for test reels.
 - **Decided 2026-12-17:** previews are 600×400 (3:2) by default, and the size is a user setting. Previously 320×180 (16:9), which didn't match the 3:2 grid cells in the design. Measurements and the estimate are under Preview size.
 - Cache folder keyed by the preset's path relative to the presets folder, plus a hash of its contents. Each record also stores the hash of the preview audio it was rendered with.
 - **Built 2026-12-19:** SQLite database `inventory.db` in the app's data folder (`~/.local/share/projectm-launcher`), through the `projectm-inventory` crate (`crates/inventory`). Tables:
