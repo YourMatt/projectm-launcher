@@ -17,6 +17,7 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
 - Filter presets from **mellow** to **intense / overstimulating**.
 - Hide presets that are broken on this machine.
 - Fully usable with the touchscreen alone; a mouse and keyboard are optional. The device is often used without either attached.
+- While the launcher is the focused app and the tablet is plugged in (not on battery), the screen stays on.
 
 ## Non-goals
 

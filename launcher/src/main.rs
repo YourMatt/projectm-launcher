@@ -1,6 +1,7 @@
 //! projectm-launcher: the app for browsing, filtering and playing projectM presets.
 
 mod audio;
+mod awake;
 mod browser;
 mod estimate;
 mod film;
@@ -44,6 +45,7 @@ fn build_window(app: &adw::Application) -> adw::ApplicationWindow {
         .default_height(640)
         .build();
     show_screen(&window);
+    awake::keep_screen_on(window.upcast_ref());
     window.fullscreen();
     // GTK doesn't add this class itself when full screen is requested before the window is shown, and
     // without it libadwaita draws rounded corners and an outline.
