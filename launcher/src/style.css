@@ -932,3 +932,38 @@ scale.columns > marks > mark > label,
   font-size: 17.33px;
   font-weight: 700;
 }
+
+/* ---- Now playing, in the footer's middle ---- */
+
+/* Recessed like the columns slider's rail. */
+.now-playing {
+  padding: 4.67px 4.67px 4.67px 17.33px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background-image:
+    linear-gradient(180deg, #12171d 0%, #191f26 43%, #282f37 100%),
+    linear-gradient(180deg, #171c21, #576170);
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  box-shadow: inset 0 2px 3.33px rgba(8, 10, 14, 0.78);
+}
+
+.now-playing-dot {
+  min-width: 6.67px;
+  min-height: 6.67px;
+  border-radius: 50%;
+  background-color: #74dede;
+  box-shadow: 0 0 5.33px rgba(116, 222, 222, 0.7);
+}
+
+.now-playing-caption {
+  font-size: 12px;
+  font-weight: 500;
+  color: #96a3b0;
+}
+
+.now-playing-name {
+  font-size: 16.67px;
+  font-weight: 700;
+  color: #f2f6fb;
+}

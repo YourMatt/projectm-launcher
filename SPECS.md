@@ -107,6 +107,7 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
       - In portrait, range from 10 to 3 with default of 4.
       - In landscape, range from 16 to 4 with default of 6.
   - If a preset is currently playing, display in the center, the preset name with a button to stop playback.
+    - Shown from the moment Start preset succeeds until the player closes, whether by this button, the player's own close button, or the player exiting. Long names end in an ellipsis so the control never crowds the sides.
 
 ### F2 — Single-preset launch
 

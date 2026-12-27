@@ -474,6 +474,10 @@ struct Browser {
     total: gtk::Label,
     noun: gtk::Label,
     shuffle: gtk::Button,
+    /// The footer's middle, shown while the player is open: the preset's name and a stop button.
+    now_playing_bar: gtk::Box,
+    now_playing_name: gtk::Label,
+    stop: gtk::Button,
     columns_scale: gtk::Scale,
 
     scrim: gtk::Box,
@@ -569,6 +573,27 @@ impl Browser {
                 .focus_on_click(false)
                 .css_classes(["raised", "square", "small"])
                 .build(),
+            now_playing_bar: gtk::Box::builder()
+                .spacing(13)
+                .valign(gtk::Align::Center)
+                .visible(false)
+                .css_classes(["now-playing"])
+                .build(),
+            now_playing_name: gtk::Label::builder()
+                .xalign(0.0)
+                .ellipsize(gtk::pango::EllipsizeMode::End)
+                .width_chars(1)
+                .max_width_chars(1)
+                .width_request(220)
+                .css_classes(["now-playing-name"])
+                .build(),
+            stop: gtk::Button::builder()
+                .child(&icon!("stop-playback", 19))
+                .tooltip_text("Stop playback")
+                .valign(gtk::Align::Center)
+                .focus_on_click(false)
+                .css_classes(["raised", "square", "small"])
+                .build(),
             columns_scale: gtk::Scale::builder()
                 .orientation(gtk::Orientation::Horizontal)
                 .draw_value(false)
@@ -640,7 +665,7 @@ impl Browser {
         self.content.append(&self.more);
         self.content.append(&self.empty);
 
-        let count = gtk::Box::builder().spacing(7).hexpand(true).valign(gtk::Align::Center).build();
+        let count = gtk::Box::builder().spacing(7).valign(gtk::Align::Center).build();
         self.total.set_valign(gtk::Align::Baseline);
         self.noun.set_valign(gtk::Align::Baseline);
         count.append(&self.total);
@@ -651,10 +676,29 @@ impl Browser {
         columns_label.set_xalign(0.5);
         columns.append(&columns_label);
         columns.append(&self.columns_scale);
-        let footer = gtk::Box::builder().spacing(21).css_classes(["browser-footer"]).build();
-        footer.append(&self.shuffle);
-        footer.append(&count);
-        footer.append(&columns);
+        let summary = gtk::Box::builder().spacing(21).margin_end(21).build();
+        summary.append(&self.shuffle);
+        summary.append(&count);
+        columns.set_margin_start(21);
+
+        let caption = gtk::Box::builder().spacing(5).build();
+        let dot = gtk::Box::builder().valign(gtk::Align::Center).css_classes(["now-playing-dot"]).build();
+        caption.append(&dot);
+        caption.append(&label("Now playing", "now-playing-caption"));
+        let words = column(1, "now-playing-text");
+        words.set_valign(gtk::Align::Center);
+        words.append(&caption);
+        words.append(&self.now_playing_name);
+        self.now_playing_bar.append(&words);
+        self.now_playing_bar.append(&self.stop);
+
+        // The middle stays centered while it fits between the two sides.
+        let footer = gtk::CenterBox::builder()
+            .start_widget(&summary)
+            .center_widget(&self.now_playing_bar)
+            .end_widget(&columns)
+            .css_classes(["browser-footer"])
+            .build();
 
         let main = column(0, "screen");
         main.append(&header);
@@ -822,6 +866,13 @@ impl Browser {
             self,
             move |_| this.shuffle()
         ));
+        self.stop.connect_clicked(|_| player::close());
+        let this = self.this.clone();
+        player::connect_stopped(move || {
+            if let Some(this) = this.upgrade() {
+                this.show_now_playing(None);
+            }
+        });
         self.columns_scale.connect_value_changed(glib::clone!(
             #[weak(rename_to = this)]
             self,
@@ -1303,9 +1354,18 @@ impl Browser {
             Err(e) => eprintln!("projectm-launcher: the launch can’t be saved: {e}"),
         }
         self.close_details();
+        self.show_now_playing(Some(&item.name));
         if self.filters.get().list == Some(List::Recents) {
             self.refresh(false);
         }
+    }
+
+    /// Shows the playing preset in the footer, or hides it when the player has stopped.
+    fn show_now_playing(&self, name: Option<&str>) {
+        if let Some(name) = name {
+            self.now_playing_name.set_label(name);
+        }
+        self.now_playing_bar.set_visible(name.is_some());
     }
 
     // ---- Columns ----

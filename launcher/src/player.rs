@@ -38,6 +38,21 @@ struct Running {
 
 thread_local! {
     static RUNNING: RefCell<Option<Running>> = const { RefCell::new(None) };
+    static ON_STOPPED: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
+}
+
+/// Calls `f` whenever the player stops: closed from here, from its own close button, or by
+/// failing. Replaces any earlier one.
+pub fn connect_stopped(f: impl Fn() + 'static) {
+    ON_STOPPED.set(Some(Box::new(f)));
+}
+
+fn stopped() {
+    ON_STOPPED.with_borrow(|f| {
+        if let Some(f) = f {
+            f();
+        }
+    });
 }
 
 /// Shows `preset` (a full path) on `screen`. An open player on that screen switches to it; one on
@@ -79,11 +94,16 @@ pub fn play(preset: &Path, settings: &Settings, screen: Screen, ui_scale: f64) -
             #[strong]
             process,
             move |_| {
-                RUNNING.with_borrow_mut(|running| {
-                    if running.as_ref().is_some_and(|r| r.process == process) {
+                let ended = RUNNING.with_borrow_mut(|running| {
+                    let ended = running.as_ref().is_some_and(|r| r.process == process);
+                    if ended {
                         *running = None;
                     }
+                    ended
                 });
+                if ended {
+                    stopped();
+                }
             }
         ),
     );
@@ -93,11 +113,11 @@ pub fn play(preset: &Path, settings: &Settings, screen: Screen, ui_scale: f64) -
 
 /// Closes the open player, if there is one.
 pub fn close() {
-    if let Some(running) = RUNNING.take()
-        && send(&running.stdin, "quit").is_err()
-    {
+    let Some(running) = RUNNING.take() else { return };
+    if send(&running.stdin, "quit").is_err() {
         running.process.force_exit();
     }
+    stopped();
 }
 
 fn send(stdin: &gio::OutputStream, command: &str) -> Result<(), glib::Error> {
