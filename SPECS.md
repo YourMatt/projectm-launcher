@@ -56,6 +56,11 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
       - Intensity range. Defaults to all.
       - Toggle to exclude flashy presets.
     - Includes a button to Apply, which applies changes and closes the popup.
+  - Result order
+    - Searches and filters list their results in a new random order each time they change, including the full list when the launcher opens.
+    - Favorites lists alphabetically by name.
+    - Recents lists from most recently launched to least.
+    - The shuffle button randomizes any of these, until the search or filters change again.
   - Sound input toggle
   - Preferences button
 - Results
@@ -100,7 +105,7 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
       - The control appears and disappears as screens are attached and removed. "Both" is shown but disabled until the player can show on two screens at once (F9).
     - Closes with the x button, a tap on the dim around the modal, or Escape.
 - Footer
-  - At the far left, an icon button that randomizes the results. When pressed, the current results view is reset with a randomized order for the given search or filter. It scrolls to the top and resets to the default number of rows of results.
+  - At the far left, an icon button that randomizes the results. When pressed, the current results view is reset with a new random order for the given search or filter, Favorites or Recents included. It scrolls to the top and resets to the default number of rows of results.
   - To its right, display the number of presets that match the current search or filter.
   - Provide a control for adjusting the number of columns of results that are displayed.
     - Meter allows movement where left means smaller and right means bigger, so actual column count ranges from more to less from left to right.
@@ -114,9 +119,11 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
 - Selecting a preset opens the launcher's player showing only that preset, full screen.
 - If the player is already open, it switches to the new preset without restarting.
 - The preset stays on screen indefinitely: no timed switching, no shuffle, no beat-triggered cuts, no idle screen at start.
-- Touch controls: tapping the visualization shows a controls at the top-right. It hides again after a few seconds.
-  - A heart icon allows marking the preset as a favorite.
-  - A close button stops playback.
+- Touch controls: tapping the visualization shows controls along the top, over a shade that fades from 55% black to clear, so they stay readable on bright frames. They hide again after a few seconds, or at a tap anywhere else.
+  - The preset's name at the left, 50 px from the edge (mockup px). A name too long for the row ends in an ellipsis.
+  - At the right, 50 px from the edge: a heart and a close button, 40 px apart, styled like the details pane's.
+  - The heart marks the preset as a favorite, or unmarks it. The change is saved straight away and shows on the tile, in the details pane, and in the Favorites list. Tapping it keeps the controls up a little longer.
+  - The close button stops playback.
 
 ### F3 — Saved settings
 

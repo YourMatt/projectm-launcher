@@ -1,12 +1,15 @@
 //! projectm-player: plays exactly one projectM preset full screen, driven by live audio.
 //!
 //! Started by the launcher. Standard input takes commands, one per line:
-//!   load <path>   switch to another preset without restarting
-//!   quit          close the player
+//!   load <path>       switch to another preset without restarting
+//!   title <name>      the name shown with the controls
+//!   favorite on|off   whether the heart is filled
+//!   quit              close the player
 //! Standard output carries one JSON event per line (started, first_frame, preset_loaded,
-//! preset_failed, stats, paused, resumed, inhibit, window, tap, closed).
+//! preset_failed, stats, paused, resumed, inhibit, window, tap, favorite, closed).
 //!
-//! Touch: tap to show a bar at the top with a close button; it hides after a few seconds.
+//! Touch: tap to show the controls at the top: the preset's name, a heart that marks it as a
+//! favorite (reported as a `favorite` event), and a close button. They hide after a few seconds.
 //! Keyboard: Esc or Q closes.
 //!
 //! The player stops rendering while its window is hidden or unfocused (unless more than one
@@ -39,6 +42,12 @@ struct Args {
     /// Preset file (.milk)
     #[arg(long)]
     preset: PathBuf,
+    /// Name shown with the controls; default: the preset's file name
+    #[arg(long)]
+    title: Option<String>,
+    /// Show the heart filled: the preset is a favorite
+    #[arg(long)]
+    favorite: bool,
     /// PulseAudio source to visualize (e.g. a microphone, or a sink's ".monitor"); default source if omitted
     #[arg(long)]
     source: Option<String>,
@@ -68,7 +77,7 @@ struct Args {
     /// Default: estimated from the display's DPI.
     #[arg(long)]
     ui_scale: Option<f32>,
-    /// Seconds the top bar stays visible after a tap
+    /// Seconds the controls stay visible after a tap
     #[arg(long, default_value_t = 4.0)]
     bar_seconds: f64,
 }
@@ -138,6 +147,11 @@ impl ScaledTarget {
             gl.delete_texture(self.tex);
         }
     }
+}
+
+/// A preset's name from its file: the file name without ".milk".
+fn file_title(preset: &std::path::Path) -> String {
+    preset.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned())
 }
 
 fn even(x: f32) -> usize {
@@ -250,7 +264,8 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
     }
     pm.load_preset(&args.preset).map_err(|e| e.to_string())?;
     let mut target = if args.scale < 0.999 { Some(ScaledTarget::new(&gl, rsize.0 as i32, rsize.1 as i32)?) } else { None };
-    let overlay = overlay::Overlay::new(&gl)?;
+    let title = args.title.clone().unwrap_or_else(|| file_title(&args.preset));
+    let mut overlay = overlay::Overlay::new(&gl, title, args.favorite)?;
 
     ev.emit("started", json!({
         "preset": args.preset, "libprojectm": projectm::version(), "video_driver": video.current_video_driver(),
@@ -351,13 +366,29 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
             }
             if let Some((x, y)) = tap {
                 let visible = bar_until.is_some_and(|t| Instant::now() < t);
-                let action = if visible && layout.hits_close(x, y) { "close" } else if visible { "hide_bar" } else { "show_bar" };
+                let action = match () {
+                    _ if !visible => "show_bar",
+                    _ if layout.hits_close(x, y) => "close",
+                    _ if layout.hits_heart(x, y) => "favorite",
+                    _ => "hide_bar",
+                };
                 ev.emit("tap", json!({ "x": x.round(), "y": y.round(), "action": action }));
-                if action == "close" {
-                    ev.emit("closed", json!({ "reason": "close_button" }));
-                    break 'main 0;
+                match action {
+                    "close" => {
+                        ev.emit("closed", json!({ "reason": "close_button" }));
+                        break 'main 0;
+                    }
+                    "hide_bar" => bar_until = None,
+                    _ => {
+                        if action == "favorite" {
+                            let favorite = !overlay.favorite();
+                            overlay.set_favorite(favorite);
+                            ev.emit("favorite", json!({ "on": favorite }));
+                        }
+                        // Shown, or kept up a while longer after the heart.
+                        bar_until = Some(Instant::now() + Duration::from_secs_f64(args.bar_seconds));
+                    }
                 }
-                bar_until = if visible { None } else { Some(Instant::now() + Duration::from_secs_f64(args.bar_seconds)) };
             }
         }
 
@@ -374,6 +405,14 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
                 } else {
                     pm.load_preset(&path).map_err(|e| e.to_string())?;
                     pending_load = Some((path, Instant::now(), false));
+                }
+            } else if let Some(title) = line.strip_prefix("title ") {
+                overlay.set_title(title.trim().to_string());
+            } else if let Some(state) = line.strip_prefix("favorite ") {
+                match state.trim() {
+                    "on" => overlay.set_favorite(true),
+                    "off" => overlay.set_favorite(false),
+                    other => ev.emit("error", json!({ "message": format!("unknown favorite state: {other}") })),
                 }
             } else if !line.is_empty() && line != "eof" {
                 ev.emit("error", json!({ "message": format!("unknown command: {line}") }));
@@ -444,7 +483,10 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
         if let Some(until) = bar_until {
             let left = until.saturating_duration_since(Instant::now()).as_secs_f32();
             if left > 0.0 {
-                overlay.draw(&gl, &layout, (left / 0.3).min(1.0));
+                if let Err(e) = overlay.draw(&gl, &layout, (left / 0.3).min(1.0)) {
+                    ev.emit("error", json!({ "message": format!("controls: {e}") }));
+                    bar_until = None;
+                }
             } else {
                 bar_until = None;
             }

@@ -162,7 +162,8 @@ impl Default for Filters {
 }
 
 impl Filters {
-    /// The items let through, in order: by name, or most recently launched first for Recents.
+    /// The items let through, in order: by name, or most recently launched first for Recents. (The
+    /// browser then shuffles all but Favorites and Recents.)
     fn select(&self, items: &[Rc<Item>]) -> Vec<Rc<Item>> {
         match self.list {
             Some(List::Favorites) => items.iter().filter(|i| i.favorite.get()).cloned().collect(),
@@ -182,6 +183,11 @@ impl Filters {
         let intensity = (self.intensity.0..=self.intensity.1).contains(&usize::from(item.intensity - 1));
         cost && intensity && !(self.no_flashing && item.flashing)
     }
+}
+
+/// A seed for a new random order.
+fn new_seed() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64
 }
 
 /// Puts items in a random order that `seed` decides.
@@ -459,6 +465,8 @@ struct Browser {
     details: RefCell<Option<(Rc<Details>, Rc<Item>)>>,
     /// The screen last chosen for the player.
     screen: Cell<Screen>,
+    /// The preset the player shows, while it is open.
+    now_playing: RefCell<Option<Rc<Item>>>,
 
     /// Not kept by the browser, so that the screen going away lets go of it.
     root: glib::WeakRef<gtk::Overlay>,
@@ -554,6 +562,7 @@ impl Browser {
             ready: Cell::default(),
             details: RefCell::default(),
             screen: Cell::default(),
+            now_playing: RefCell::default(),
             root: glib::WeakRef::new(),
             search: gtk::Text::builder().placeholder_text("Search presets").hexpand(true).width_chars(1).max_width_chars(1).build(),
             system,
@@ -873,6 +882,14 @@ impl Browser {
                 this.show_now_playing(None);
             }
         });
+        let this = self.this.clone();
+        player::connect_favorite(move |favorite| {
+            let Some(this) = this.upgrade() else { return };
+            let item = this.now_playing.borrow().clone();
+            if let Some(item) = item {
+                this.set_favorite(&item, favorite);
+            }
+        });
         self.columns_scale.connect_value_changed(glib::clone!(
             #[weak(rename_to = this)]
             self,
@@ -968,7 +985,8 @@ impl Browser {
     }
 
     /// Works out the results again. Unless `keep_place`, they start over at the top in their usual
-    /// order, with one page of rows.
+    /// order, with one page of rows: a new random order for a search or the filters, by name for
+    /// Favorites, and most recent first for Recents.
     fn refresh(&self, keep_place: bool) {
         let Some(results) = self.items.borrow().as_ref().map(|items| {
             let words = self.words.borrow();
@@ -979,7 +997,7 @@ impl Browser {
             return;
         };
         if !keep_place {
-            self.seed.set(None);
+            self.seed.set(self.filters.get().list.is_none().then(new_seed));
             self.pages.set(1);
             self.scrolled.vadjustment().set_value(0.0);
         }
@@ -991,14 +1009,12 @@ impl Browser {
         self.sync_tiles(true);
     }
 
+    /// A new random order, from the top.
     fn shuffle(&self) {
-        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
-        self.refresh(false);
-        self.seed.set(Some(seed as u64));
-        let mut results = self.results.take();
-        shuffle(&mut results, seed as u64);
-        self.results.replace(results);
-        self.sync_tiles(true);
+        self.pages.set(1);
+        self.scrolled.vadjustment().set_value(0.0);
+        self.seed.set(Some(new_seed()));
+        self.refresh(true);
     }
 
     /// Shows a tile for each result on the pages shown. With `rebuild`, the tiles are made anew;
@@ -1145,6 +1161,7 @@ impl Browser {
     /// Saves a favorite, and shows it on the preset's tile and in the details pane.
     fn set_favorite(&self, item: &Rc<Item>, favorite: bool) {
         if item.favorite.get() == favorite {
+            self.show_favorite_in_player(item);
             return;
         }
         let saved = self.inventory.borrow_mut().set_favorite(item.id, favorite);
@@ -1164,12 +1181,20 @@ impl Browser {
         {
             details.show_favorite(favorite);
         }
+        self.show_favorite_in_player(item);
         if saved.is_err() {
             return;
         }
         // Un-favoriting takes it off the Favorites list.
         if self.filters.get().list == Some(List::Favorites) && !favorite {
             self.refresh(true);
+        }
+    }
+
+    /// Keeps the player's heart showing what is saved, when it is showing `item`.
+    fn show_favorite_in_player(&self, item: &Rc<Item>) {
+        if self.now_playing.borrow().as_ref().is_some_and(|playing| Rc::ptr_eq(playing, item)) {
+            player::show_favorite(item.favorite.get());
         }
     }
 
@@ -1327,6 +1352,8 @@ impl Browser {
     fn close_details(&self) {
         let Some((details, _)) = self.details.take() else { return };
         details.stop();
+        // Otherwise GTK hands the focus on to the search field, which opens the filters.
+        self.unfocus();
         if let Some(root) = self.root.upgrade() {
             root.remove_overlay(&details.layer);
         }
@@ -1341,7 +1368,8 @@ impl Browser {
             _ => Screen::This,
         };
         let scale = self.root.upgrade().map_or(1.0, |root| surface_scale(&root));
-        if let Err(e) = player::play(&settings.presets_folder.join(&item.path), &settings, screen, scale) {
+        let preset = settings.presets_folder.join(&item.path);
+        if let Err(e) = player::play(&preset, &item.name, item.favorite.get(), &settings, screen, scale) {
             eprintln!("projectm-launcher: the player can’t be started: {e}");
             if let Some((details, _)) = self.details.borrow().as_ref() {
                 details.start.set_label("The player can’t be started");
@@ -1354,18 +1382,19 @@ impl Browser {
             Err(e) => eprintln!("projectm-launcher: the launch can’t be saved: {e}"),
         }
         self.close_details();
-        self.show_now_playing(Some(&item.name));
+        self.show_now_playing(Some(item));
         if self.filters.get().list == Some(List::Recents) {
             self.refresh(false);
         }
     }
 
     /// Shows the playing preset in the footer, or hides it when the player has stopped.
-    fn show_now_playing(&self, name: Option<&str>) {
-        if let Some(name) = name {
-            self.now_playing_name.set_label(name);
+    fn show_now_playing(&self, item: Option<&Rc<Item>>) {
+        if let Some(item) = item {
+            self.now_playing_name.set_label(&item.name);
         }
-        self.now_playing_bar.set_visible(name.is_some());
+        self.now_playing_bar.set_visible(item.is_some());
+        self.now_playing.replace(item.cloned());
     }
 
     // ---- Columns ----

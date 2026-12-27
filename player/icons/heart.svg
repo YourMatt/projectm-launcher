@@ -1,0 +1,28 @@
+<svg width="111" height="102" viewBox="0 0 111 102" fill="none" xmlns="http://www.w3.org/2000/svg">
+<!-- The player's favorite button, from the Figma board "Fullscreen player"; 20 px of room for the shadow on each side. -->
+<defs><filter id="raise" x="0" y="0" width="111" height="102" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="4"/>
+<feGaussianBlur stdDeviation="3.5"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0.027451 0 0 0 0 0.0392157 0 0 0 0 0.0627451 0 0 0 0.65 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="drop"/>
+<feBlend mode="normal" in="SourceGraphic" in2="drop" result="shape"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="2"/>
+<feGaussianBlur stdDeviation="1.5"/>
+<feComposite in2="hardAlpha" operator="arithmetic" k2="-1" k3="1"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0.862745 0 0 0 0 0.901961 0 0 0 0 0.941176 0 0 0 0.24 0"/>
+<feBlend mode="normal" in2="shape" result="light"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="-3"/>
+<feGaussianBlur stdDeviation="2"/>
+<feComposite in2="hardAlpha" operator="arithmetic" k2="-1" k3="1"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.32 0"/>
+<feBlend mode="normal" in2="light"/>
+</filter><linearGradient id="fill" x1="0" y1="20" x2="0" y2="82" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#68717C"/><stop offset="0.06" stop-color="#58616C"/><stop offset="0.49" stop-color="#454D57"/><stop offset="0.53" stop-color="#3D454F"/><stop offset="1" stop-color="#303740"/></linearGradient><linearGradient id="edge" x1="0" y1="20" x2="0" y2="82" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#959FAB"/><stop offset="0.44" stop-color="#56616C"/><stop offset="1" stop-color="#22272F"/></linearGradient>
+<clipPath id="inside"><path transform="translate(20 20)" d="M65.5252 5.48125C63.7904 3.74353 61.7306 2.36505 59.4635 1.42456C57.1964 0.484073 54.7664 0 52.3124 0C49.8584 0 47.4284 0.484073 45.1613 1.42456C42.8942 2.36505 40.8344 3.74353 39.0995 5.48125L35.4991 9.08594L31.8987 5.48125C28.3944 1.97283 23.6416 0.00181854 18.6858 0.00181857C13.73 0.00181861 8.97722 1.97283 5.47295 5.48125C1.96868 8.98967 3.69235e-08 13.7481 0 18.7098C-3.69235e-08 23.6714 1.96868 28.4299 5.47295 31.9383L9.07337 35.543L35.4991 62L61.9248 35.543L65.5252 31.9383C67.2609 30.2014 68.6377 28.1391 69.5771 25.8693C70.5165 23.5995 71 21.1667 71 18.7098C71 16.2528 70.5165 13.82 69.5771 11.5502C68.6377 9.2804 67.2609 7.21815 65.5252 5.48125Z"/></clipPath></defs>
+<g filter="url(#raise)">
+<path transform="translate(20 20)" d="M65.5252 5.48125C63.7904 3.74353 61.7306 2.36505 59.4635 1.42456C57.1964 0.484073 54.7664 0 52.3124 0C49.8584 0 47.4284 0.484073 45.1613 1.42456C42.8942 2.36505 40.8344 3.74353 39.0995 5.48125L35.4991 9.08594L31.8987 5.48125C28.3944 1.97283 23.6416 0.00181854 18.6858 0.00181857C13.73 0.00181861 8.97722 1.97283 5.47295 5.48125C1.96868 8.98967 3.69235e-08 13.7481 0 18.7098C-3.69235e-08 23.6714 1.96868 28.4299 5.47295 31.9383L9.07337 35.543L35.4991 62L61.9248 35.543L65.5252 31.9383C67.2609 30.2014 68.6377 28.1391 69.5771 25.8693C70.5165 23.5995 71 21.1667 71 18.7098C71 16.2528 70.5165 13.82 69.5771 11.5502C68.6377 9.2804 67.2609 7.21815 65.5252 5.48125Z" fill="url(#fill)"/>
+<path transform="translate(20 20)" d="M65.5252 5.48125C63.7904 3.74353 61.7306 2.36505 59.4635 1.42456C57.1964 0.484073 54.7664 0 52.3124 0C49.8584 0 47.4284 0.484073 45.1613 1.42456C42.8942 2.36505 40.8344 3.74353 39.0995 5.48125L35.4991 9.08594L31.8987 5.48125C28.3944 1.97283 23.6416 0.00181854 18.6858 0.00181857C13.73 0.00181861 8.97722 1.97283 5.47295 5.48125C1.96868 8.98967 3.69235e-08 13.7481 0 18.7098C-3.69235e-08 23.6714 1.96868 28.4299 5.47295 31.9383L9.07337 35.543L35.4991 62L61.9248 35.543L65.5252 31.9383C67.2609 30.2014 68.6377 28.1391 69.5771 25.8693C70.5165 23.5995 71 21.1667 71 18.7098C71 16.2528 70.5165 13.82 69.5771 11.5502C68.6377 9.2804 67.2609 7.21815 65.5252 5.48125Z" stroke="url(#edge)" stroke-width="4" stroke-linejoin="round" clip-path="url(#inside)"/>
+</g></svg>

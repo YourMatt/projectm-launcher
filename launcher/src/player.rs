@@ -1,7 +1,9 @@
 //! Starts the player on a preset, or switches the open player to it.
 //!
 //! The player is its own program (`projectm-player`), full screen with live audio. It takes
-//! commands on its standard input; `load <path>` changes the preset without restarting it.
+//! commands on its standard input; `load <path>` changes the preset without restarting it, and
+//! `title` and `favorite` set what its controls show. It reports on its standard output, one JSON
+//! event per line; the heart in its controls is reported as a `favorite` event.
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
@@ -39,6 +41,22 @@ struct Running {
 thread_local! {
     static RUNNING: RefCell<Option<Running>> = const { RefCell::new(None) };
     static ON_STOPPED: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
+    static ON_FAVORITE: RefCell<Option<Box<dyn Fn(bool)>>> = const { RefCell::new(None) };
+}
+
+/// Calls `f` when the heart in the player's controls is tapped, with whether the preset is now a
+/// favorite. Replaces any earlier one.
+pub fn connect_favorite(f: impl Fn(bool) + 'static) {
+    ON_FAVORITE.set(Some(Box::new(f)));
+}
+
+/// Fills or empties the open player's heart, if a player is open.
+pub fn show_favorite(favorite: bool) {
+    RUNNING.with_borrow(|running| {
+        if let Some(running) = running {
+            let _ = send(&running.stdin, if favorite { "favorite on" } else { "favorite off" });
+        }
+    });
 }
 
 /// Calls `f` whenever the player stops: closed from here, from its own close button, or by
@@ -55,12 +73,25 @@ fn stopped() {
     });
 }
 
-/// Shows `preset` (a full path) on `screen`. An open player on that screen switches to it; one on
-/// another screen is closed first. `ui_scale` sizes the player's touch controls like the
-/// launcher's.
-pub fn play(preset: &Path, settings: &Settings, screen: Screen, ui_scale: f64) -> Result<(), glib::Error> {
+/// Shows `preset` (a full path) on `screen`, with its `title` and whether it is a `favorite` in
+/// the controls. An open player on that screen switches to it; one on another screen is closed
+/// first. `ui_scale` sizes the player's touch controls like the launcher's.
+pub fn play(
+    preset: &Path,
+    title: &str,
+    favorite: bool,
+    settings: &Settings,
+    screen: Screen,
+    ui_scale: f64,
+) -> Result<(), glib::Error> {
+    // A name can't break the line its command is on.
+    let title = title.replace(['\n', '\r'], " ");
     let switched = RUNNING.with_borrow(|running| match running {
-        Some(running) if running.screen == screen => Some(send(&running.stdin, &format!("load {}", preset.display()))),
+        Some(running) if running.screen == screen => Some((|| {
+            send(&running.stdin, &format!("load {}", preset.display()))?;
+            send(&running.stdin, &format!("title {title}"))?;
+            send(&running.stdin, if favorite { "favorite on" } else { "favorite off" })
+        })()),
         _ => None,
     });
     if let Some(Ok(())) = switched {
@@ -70,6 +101,9 @@ pub fn play(preset: &Path, settings: &Settings, screen: Screen, ui_scale: f64) -
     close();
 
     let mut args: Vec<OsString> = vec![program().into(), "--preset".into(), preset.into()];
+    if favorite {
+        args.push("--favorite".into());
+    }
     let mut add = |name: &str, value: OsString| {
         args.push(name.into());
         args.push(value);
@@ -80,13 +114,14 @@ pub fn play(preset: &Path, settings: &Settings, screen: Screen, ui_scale: f64) -
     add("--textures", settings.presets_folder.clone().into());
     add("--display", screen.display().to_string().into());
     add("--ui-scale", format!("{ui_scale:.2}").into());
+    add("--title", title.into());
     if let Some(source) = audio_source(settings) {
         add("--source", source.into());
     }
     let args: Vec<&std::ffi::OsStr> = args.iter().map(OsString::as_os_str).collect();
-    // Its events aren't read yet, so they go nowhere rather than filling a pipe.
-    let process = gio::Subprocess::newv(&args, gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_SILENCE)?;
+    let process = gio::Subprocess::newv(&args, gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE)?;
     let stdin = process.stdin_pipe().expect("the player was started with a pipe for its input");
+    read_events(process.stdout_pipe().expect("the player was started with a pipe for its output"));
     // Forgotten once it ends, by itself or from its close button.
     process.wait_async(
         None::<&gio::Cancellable>,
@@ -120,6 +155,29 @@ pub fn close() {
     stopped();
 }
 
+/// Reads the player's events until it closes its output, so that the pipe never fills, and passes
+/// on the ones the launcher acts on.
+fn read_events(stdout: gio::InputStream) {
+    let lines = gio::DataInputStream::new(&stdout);
+    glib::spawn_future_local(async move {
+        while let Ok(Some(line)) = lines.read_line_utf8_future(glib::Priority::DEFAULT).await {
+            if let Some(favorite) = favorite_event(&line) {
+                ON_FAVORITE.with_borrow(|f| {
+                    if let Some(f) = f {
+                        f(favorite);
+                    }
+                });
+            }
+        }
+    });
+}
+
+/// Whether the preset is now a favorite, if `line` reports the heart being tapped.
+fn favorite_event(line: &str) -> Option<bool> {
+    let event: serde_json::Value = serde_json::from_str(line).ok()?;
+    (event["event"] == "favorite").then(|| event["on"].as_bool())?
+}
+
 fn send(stdin: &gio::OutputStream, command: &str) -> Result<(), glib::Error> {
     stdin.write_all(format!("{command}\n").as_bytes(), None::<&gio::Cancellable>)?;
     stdin.flush(None::<&gio::Cancellable>)
@@ -138,4 +196,17 @@ fn program() -> PathBuf {
     const NAME: &str = "projectm-player";
     let sibling = std::env::current_exe().ok().map(|exe| exe.with_file_name(NAME));
     sibling.filter(|path| path.exists()).unwrap_or_else(|| NAME.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_hearts_events() {
+        assert_eq!(favorite_event(r#"{"event":"favorite","on":true,"t":3.2}"#), Some(true));
+        assert_eq!(favorite_event(r#"{"event":"favorite","on":false,"t":3.2}"#), Some(false));
+        assert_eq!(favorite_event(r#"{"event":"tap","action":"favorite","t":3.2}"#), None);
+        assert_eq!(favorite_event("not json"), None);
+    }
 }

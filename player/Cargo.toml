@@ -10,12 +10,18 @@ name = "projectm-player"
 path = "src/main.rs"
 
 [dependencies]
-projectm.workspace = true
+cairo-rs = "0.22"
 clap = { version = "4", features = ["derive"] }
+gdk-pixbuf = "0.22"
+gio = "0.22"
+glib = "0.22"
 glow = "0.16"
 libc = "0.2"
 libpulse-binding = "2"
 libpulse-simple-binding = "2"
+pango = "0.22"
+pangocairo = "0.22"
+projectm.workspace = true
 sdl2 = "0.37"
 serde_json = "1"
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
