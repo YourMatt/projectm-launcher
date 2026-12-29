@@ -3,7 +3,7 @@
 use crate::gradient_label::GradientLabel;
 use crate::scroller::scroller;
 use gtk::prelude::*;
-use gtk::{gio, glib};
+use gtk::{gdk, gio, glib};
 
 macro_rules! icon {
     ($name:literal, $size:literal) => {
@@ -14,10 +14,8 @@ pub(crate) use icon;
 
 /// A whole screen: the header with the app's name, and scrolling content in a centered column.
 pub fn screen(header_end: Option<&gtk::Widget>, content: &gtk::Box) -> gtk::Box {
-    let title = GradientLabel::new("ProjectM Launcher");
-    title.add_css_class("app-name");
+    let title = app_title();
     title.set_hexpand(true);
-    title.set_halign(gtk::Align::Start);
 
     let header = gtk::Box::builder().css_classes(["app-header"]).build();
     header.append(&title);
@@ -31,6 +29,26 @@ pub fn screen(header_end: Option<&gtk::Widget>, content: &gtk::Box) -> gtk::Box 
         &adw::Clamp::builder().maximum_size(960).tightening_threshold(960).child(content).build(),
     ));
     screen
+}
+
+/// The logo and the app's name, at the start of the header.
+pub fn app_title() -> gtk::Box {
+    let logo = gtk::Image::from_paintable(Some(
+        &gdk::Texture::from_bytes(&glib::Bytes::from_static(include_bytes!("../icons/logo.png"))).expect("valid logo"),
+    ));
+    // About 62 px tall on screen; the width follows the picture.
+    logo.set_pixel_size(51);
+    logo.set_valign(gtk::Align::Center);
+    logo.set_accessible_role(gtk::AccessibleRole::Presentation);
+    logo.add_css_class("app-logo");
+
+    let name = GradientLabel::new("Launcher").with_shadow();
+    name.add_css_class("app-name");
+
+    let title = gtk::Box::builder().halign(gtk::Align::Start).valign(gtk::Align::Center).css_classes(["app-title"]).build();
+    title.append(&logo);
+    title.append(&name);
+    title
 }
 
 /// The large text at the top of a screen.

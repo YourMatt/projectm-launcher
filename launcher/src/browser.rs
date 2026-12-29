@@ -8,13 +8,12 @@
 use crate::details::{self, Details, Facts};
 use crate::estimate::thousands;
 use crate::film::{Decoder, FRAME_TIME};
-use crate::gradient_label::GradientLabel;
 use crate::player::{self, Screen};
 use crate::range::RangeSlider;
 use crate::scroller::scroller;
 use crate::storage::data_dir;
 use crate::tile_grid::TileGrid;
-use crate::widgets::{column, divider, icon, label, text};
+use crate::widgets::{app_title, column, divider, icon, label, text};
 use adw::prelude::*;
 use gtk::{gdk, gdk_pixbuf, gio, glib, graphene};
 use projectm_inventory::{AudioSource, Cost, Error, Inventory, Preset, Settings};
@@ -630,9 +629,7 @@ impl Browser {
 
     fn lay_out(&self, root: &gtk::Overlay) {
         self.root.set(Some(root));
-        let title = GradientLabel::new("ProjectM Launcher");
-        title.add_css_class("app-name");
-        title.set_halign(gtk::Align::Start);
+        let title = app_title();
 
         let search = gtk::Box::builder()
             .spacing(11)

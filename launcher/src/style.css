@@ -18,6 +18,13 @@
     0 4px 9.33px rgba(21, 25, 31, 0.24);
 }
 
+/* The logo sits above the name's middle: the title is centered in the header, so the logo rises by
+   half the difference between its bottom and top margins. Whole pixels keep the 1.5x rounding
+   steady. The end margin sets the gap between the logo and the name. */
+.app-logo {
+  margin: 1px -1px 13px 1.33px;
+}
+
 .app-name {
   font-size: 21.33px;
   font-weight: 700;

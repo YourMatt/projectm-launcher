@@ -19,6 +19,12 @@ impl GradientLabel {
         this.set_valign(gtk::Align::Center);
         this
     }
+
+    /// Casts the design's soft drop shadow under the text.
+    pub fn with_shadow(self) -> Self {
+        self.imp().shadow.set(true);
+        self
+    }
 }
 
 mod imp {
@@ -27,6 +33,7 @@ mod imp {
     #[derive(Default)]
     pub struct GradientLabel {
         pub label: gtk::Label,
+        pub shadow: std::cell::Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -57,6 +64,13 @@ mod imp {
             let widget: &gtk::Widget = obj.upcast_ref();
             let (width, height) = (widget.width() as f32, widget.height() as f32);
             let stop = |offset, color: &str| gsk::ColorStop::new(offset, gdk::RGBA::parse(color).expect("valid color"));
+            if self.shadow.get() {
+                // The shadow is cast by the plain text, which the gradient then covers.
+                let shadow = gsk::Shadow::new(gdk::RGBA::new(0.0, 0.0, 0.0, 0.78), 0.0, 1.33, 1.33);
+                snapshot.push_shadow(&[shadow]);
+                widget.snapshot_child(&self.label, snapshot);
+                snapshot.pop();
+            }
             snapshot.push_mask(gsk::MaskMode::Alpha);
             widget.snapshot_child(&self.label, snapshot);
             snapshot.pop();

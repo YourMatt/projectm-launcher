@@ -236,6 +236,9 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
         b
     };
     let window = builder.opengl().allow_highdpi().position(centered, centered).build().map_err(|e| e.to_string())?;
+    // SDL turns text input on for every window, which on Wayland tells the compositor a text field
+    // has focus, so Phosh shows the on-screen keyboard. Key presses (Esc, Q) don't need it.
+    video.text_input().stop();
     let gl_ctx = window.gl_create_context()?;
     window.gl_make_current(&gl_ctx)?;
     if video.gl_set_swap_interval(SwapInterval::VSync).is_err() {

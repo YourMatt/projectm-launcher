@@ -44,6 +44,7 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
 - **Details:** tapping a tile opens the details pane for that preset (see Details pane below).
 - Broken presets are always hidden; there is no option to show them.
 - Header
+  - App title: the projectM logo (headphones over the M) followed by **Launcher**, at the left. Every screen's header uses the same title.
   - Search fields
     - Allows keyword search matching all words of any order.
     - Applies the search against any existing filtered results.
