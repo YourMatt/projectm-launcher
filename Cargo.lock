@@ -1333,6 +1333,8 @@ dependencies = [
  "gtk4",
  "libadwaita",
  "libc",
+ "libpulse-binding",
+ "libpulse-simple-binding",
  "projectm-inventory",
  "serde_json",
 ]

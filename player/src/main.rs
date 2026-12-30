@@ -51,6 +51,9 @@ struct Args {
     /// PulseAudio source to visualize (e.g. a microphone, or a sink's ".monitor"); default source if omitted
     #[arg(long)]
     source: Option<String>,
+    /// Gain in dB applied to the captured samples before projectM (for a microphone)
+    #[arg(long, default_value_t = 0.0, allow_negative_numbers = true)]
+    gain: f32,
     /// Target frame rate
     #[arg(long, default_value_t = 30)]
     fps: u32,
@@ -80,6 +83,11 @@ struct Args {
     /// Seconds the controls stay visible after a tap
     #[arg(long, default_value_t = 4.0)]
     bar_seconds: f64,
+}
+
+/// The sample multiplier for a gain in dB.
+fn gain_factor(db: f32) -> f32 {
+    10f32.powf(db / 20.0)
 }
 
 fn parse_size(s: &str) -> Result<(usize, usize), String> {
@@ -279,6 +287,7 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
     }));
 
     let audio = audio::start(args.source.clone());
+    let mut gain = gain_factor(args.gain);
     let (cmd_tx, cmd_rx) = mpsc::channel::<String>();
     std::thread::Builder::new()
         .name("stdin".into())
@@ -409,6 +418,11 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
                     pm.load_preset(&path).map_err(|e| e.to_string())?;
                     pending_load = Some((path, Instant::now(), false));
                 }
+            } else if let Some(db) = line.strip_prefix("gain ") {
+                match db.trim().parse::<f32>() {
+                    Ok(db) => gain = gain_factor(db),
+                    Err(_) => ev.emit("error", json!({ "message": format!("bad gain: {db}") })),
+                }
             } else if let Some(title) = line.strip_prefix("title ") {
                 overlay.set_title(title.trim().to_string());
             } else if let Some(state) = line.strip_prefix("favorite ") {
@@ -459,6 +473,12 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
             continue;
         }
         if !samples.is_empty() {
+            let mut samples = samples;
+            if gain != 1.0 {
+                for s in &mut samples {
+                    *s *= gain;
+                }
+            }
             audio_sq += samples.iter().map(|s| (*s as f64) * (*s as f64)).sum::<f64>();
             audio_n += samples.len();
             pm.add_pcm_stereo(&samples);

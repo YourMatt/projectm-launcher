@@ -75,12 +75,14 @@ fn stopped() {
 
 /// Shows `preset` (a full path) on `screen`, with its `title` and whether it is a `favorite` in
 /// the controls. An open player on that screen switches to it; one on another screen is closed
-/// first. `ui_scale` sizes the player's touch controls like the launcher's.
+/// first. `ui_scale` sizes the player's touch controls like the launcher's. `gain_db` is applied to
+/// a microphone's sound; an open player keeps the gain it has (see [`set_gain`]).
 pub fn play(
     preset: &Path,
     title: &str,
     favorite: bool,
     settings: &Settings,
+    gain_db: f64,
     screen: Screen,
     ui_scale: f64,
 ) -> Result<(), glib::Error> {
@@ -118,6 +120,9 @@ pub fn play(
     if let Some(source) = audio_source(settings) {
         add("--source", source.into());
     }
+    if settings.audio_source == AudioSource::Microphone && gain_db != 0.0 {
+        add("--gain", format!("{gain_db:.1}").into());
+    }
     let args: Vec<&std::ffi::OsStr> = args.iter().map(OsString::as_os_str).collect();
     let process = gio::Subprocess::newv(&args, gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE)?;
     let stdin = process.stdin_pipe().expect("the player was started with a pipe for its input");
@@ -144,6 +149,17 @@ pub fn play(
     );
     RUNNING.set(Some(Running { process, stdin, screen }));
     Ok(())
+}
+
+/// Changes the gain of the open player, if there is one.
+pub fn set_gain(gain_db: f64) {
+    RUNNING.with_borrow(|running| {
+        if let Some(running) = running
+            && let Err(e) = send(&running.stdin, &format!("gain {gain_db:.1}"))
+        {
+            eprintln!("projectm-launcher: the player’s gain can’t be changed: {e}");
+        }
+    });
 }
 
 /// Closes the open player, if there is one.

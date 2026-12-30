@@ -26,12 +26,18 @@ const COMPLETION_INTERVAL: Duration = Duration::from_secs(60);
 /// instead. `canceled` is called once a run has been canceled and its data deleted; `browse` once
 /// the run has finished, or the user skipped ahead and it has stopped. A skipped run stays
 /// unfinished, so it is resumed at the next start.
+///
+/// After the first inventory, a run rebuilds previews for changed preferences. It can't be canceled
+/// then, since that would leave presets without previews: only finished or skipped.
 pub fn screen(canceled: impl Fn() + 'static, browse: impl Fn() + 'static) -> Result<gtk::Widget, Error> {
     let inventory = Inventory::open(&data_dir())?;
     let settings = inventory.settings()?;
     let run = inventory.current_run()?;
     let finished = inventory.recently_completed(30)?;
+    let rebuilding = inventory.has_finished_run()?;
     let building = Building::new(settings, run, &finished, Box::new(canceled), Box::new(browse));
+    building.cancel.set_visible(!rebuilding);
+    building.eyebrow.set_label(if rebuilding { "REBUILDING PREVIEWS" } else { "FIRST-TIME SETUP" });
     let actions = gtk::Box::builder().spacing(11).build();
     actions.append(&building.skip);
     actions.append(&building.cancel);
@@ -57,6 +63,7 @@ struct Building {
     paused: Cell<bool>,
     completion_shown: Cell<Option<Instant>>,
 
+    eyebrow: gtk::Label,
     title: gtk::Label,
     lead: gtk::Label,
     /// Shown once a preset is done, so the browser has something to show.
@@ -106,6 +113,7 @@ impl Building {
             progress: Cell::default(),
             paused: Cell::default(),
             completion_shown: Cell::default(),
+            eyebrow: label("", "eyebrow"),
             title: label("Building previews", "welcome"),
             lead: text(
                 "Each preset is rendered, measured for performance and scored for intensity. The launcher opens \
@@ -139,7 +147,11 @@ impl Building {
 
     fn content(&self) -> gtk::Box {
         let content = column(28, "setup");
-        content.append(&introduction(&self.title, &self.lead));
+        let introduction = column(8, "introduction");
+        introduction.append(&self.eyebrow);
+        introduction.append(&self.title);
+        introduction.append(&self.lead);
+        content.append(&introduction);
 
         for stat in [&self.done, &self.completion, &self.disk] {
             stat.value.add_css_class("small");

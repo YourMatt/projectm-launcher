@@ -969,3 +969,65 @@ scale.columns > marks > mark > label,
   font-weight: 700;
   color: #f2f6fb;
 }
+
+/* ---- Preferences ---- */
+
+/* Cancel in the header: text only, no button chrome. */
+.text-button {
+  min-height: 42.67px;
+  padding: 0 10.67px;
+  border: none;
+  background: none;
+  box-shadow: none;
+  font-size: 15.33px;
+  font-weight: 600;
+  color: #f0f4f8;
+}
+
+.text-button:hover {
+  text-decoration: underline;
+}
+
+.text-button:disabled {
+  opacity: 0.45;
+}
+
+/* The render scale choice: the header's switch, with text only. */
+.choice-switch > .segment {
+  min-width: 64px;
+  min-height: 40px;
+  font-size: 15.33px;
+  font-weight: 600;
+}
+
+/* The microphone choice, recessed like the other fields. */
+dropdown.choice > button {
+  min-height: 40px;
+  padding: 0 10.67px;
+  border: 0.67px solid transparent;
+  border-radius: 8px;
+  background-color: transparent;
+  background-image:
+    linear-gradient(180deg, #161d25, #242f38),
+    linear-gradient(180deg, #11171e, #53616e);
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  box-shadow: inset 0 2px 4px rgba(10, 16, 22, 0.72);
+  font-size: 14.67px;
+  font-weight: 500;
+  color: #d7e1e9;
+}
+
+scale.columns.gain {
+  min-width: 0;
+}
+
+.level-label {
+  font-size: 12.67px;
+  font-weight: 500;
+  color: #ccd5df;
+}
+
+scale.columns.gain > marks {
+  margin-top: 5px;
+}

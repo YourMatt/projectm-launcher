@@ -8,7 +8,9 @@
 use crate::details::{self, Details, Facts};
 use crate::estimate::thousands;
 use crate::film::{Decoder, FRAME_TIME};
+use crate::microphones;
 use crate::player::{self, Screen};
+use crate::preferences::{Closed, Preferences};
 use crate::scroller::scroller;
 use crate::stop_slider::StopSlider;
 use crate::storage::data_dir;
@@ -44,10 +46,13 @@ const COSTS: [Cost; 4] = [Cost::Light, Cost::Medium, Cost::Heavy, Cost::Extreme]
 /// Typing is searched once it pauses for this long.
 const SEARCH_DELAY: Duration = Duration::from_millis(250);
 
-pub fn screen() -> Result<gtk::Widget, Error> {
+/// The browser. `rebuild` is called once preferences have been saved that need an inventory run,
+/// which has been started.
+pub fn screen(rebuild: impl Fn() + 'static) -> Result<gtk::Widget, Error> {
     let inventory = Inventory::open(&data_dir())?;
     let settings = inventory.settings()?;
     let browser = Browser::new(settings, inventory);
+    browser.rebuild.replace(Some(Box::new(rebuild)));
     let root = gtk::Overlay::new();
     browser.lay_out(&root);
     browser.connect(&root);
@@ -58,6 +63,7 @@ pub fn screen() -> Result<gtk::Widget, Error> {
         if let Some(browser) = keep.take() {
             browser.stop_preview();
             browser.details.take();
+            browser.preferences.take();
         }
     });
     Ok(root.upcast())
@@ -484,6 +490,16 @@ struct Browser {
 
     /// Not kept by the browser, so that the screen going away lets go of it.
     root: glib::WeakRef<gtk::Overlay>,
+    header: gtk::CenterBox,
+    /// The header's end while browsing: the audio switch and the preferences button.
+    header_end: gtk::Box,
+    preferences_button: gtk::Button,
+    /// The results and the footer, which preferences take the place of.
+    browse_page: gtk::Box,
+    preferences_page: gtk::Box,
+    /// Present while preferences are shown.
+    preferences: RefCell<Option<Rc<Preferences>>>,
+    rebuild: RefCell<Option<Box<dyn Fn()>>>,
     search: gtk::Text,
     system: gtk::ToggleButton,
     microphone: gtk::ToggleButton,
@@ -580,6 +596,19 @@ impl Browser {
             screen: Cell::default(),
             now_playing: RefCell::default(),
             root: glib::WeakRef::new(),
+            header: gtk::CenterBox::builder().css_classes(["app-header"]).build(),
+            header_end: gtk::Box::builder().spacing(11).halign(gtk::Align::End).build(),
+            preferences_button: gtk::Button::builder()
+                .child(&icon!("gear", 31))
+                .valign(gtk::Align::Center)
+                .tooltip_text("Preferences")
+                .focus_on_click(false)
+                .css_classes(["raised", "square"])
+                .build(),
+            browse_page: gtk::Box::builder().orientation(gtk::Orientation::Vertical).vexpand(true).build(),
+            preferences_page: gtk::Box::builder().orientation(gtk::Orientation::Vertical).vexpand(true).visible(false).build(),
+            preferences: RefCell::default(),
+            rebuild: RefCell::default(),
             search: gtk::Text::builder().placeholder_text("Search presets").hexpand(true).width_chars(1).max_width_chars(1).build(),
             system,
             microphone,
@@ -663,22 +692,12 @@ impl Browser {
         let switch = gtk::Box::builder().spacing(5).valign(gtk::Align::Center).css_classes(["audio-switch"]).build();
         switch.append(&self.system);
         switch.append(&self.microphone);
-        let preferences = gtk::Button::builder()
-            .child(&icon!("gear", 31))
-            .valign(gtk::Align::Center)
-            .sensitive(false)
-            .tooltip_text("Preferences")
-            .css_classes(["raised", "square"])
-            .build();
-        let end = gtk::Box::builder().spacing(11).halign(gtk::Align::End).build();
-        end.append(&switch);
-        end.append(&preferences);
-        let header = gtk::CenterBox::builder()
-            .start_widget(&title)
-            .center_widget(&search)
-            .end_widget(&end)
-            .css_classes(["app-header"])
-            .build();
+        self.header_end.append(&switch);
+        self.header_end.append(&self.preferences_button);
+        let header = &self.header;
+        header.set_start_widget(Some(&title));
+        header.set_center_widget(Some(&search));
+        header.set_end_widget(Some(&self.header_end));
 
         self.grid.set_valign(gtk::Align::Start);
         self.more.set_halign(gtk::Align::Center);
@@ -728,9 +747,11 @@ impl Browser {
             .build();
 
         let main = column(0, "screen");
-        main.append(&header);
-        main.append(&self.area);
-        main.append(&footer);
+        main.append(header);
+        self.browse_page.append(&self.area);
+        self.browse_page.append(&footer);
+        main.append(&self.browse_page);
+        main.append(&self.preferences_page);
         root.set_child(Some(&main));
 
         self.lay_out_popup();
@@ -848,10 +869,19 @@ impl Browser {
                     this.close_popup();
                     return glib::Propagation::Stop;
                 }
+                if key == gdk::Key::Escape && this.preferences.borrow().is_some() {
+                    this.dismiss_preferences();
+                    return glib::Propagation::Stop;
+                }
                 glib::Propagation::Proceed
             }
         ));
         root.add_controller(keys);
+        self.preferences_button.connect_clicked(glib::clone!(
+            #[weak(rename_to = this)]
+            self,
+            move |_| this.open_preferences()
+        ));
 
         for (button, list) in [(&self.favorites, List::Favorites), (&self.recents, List::Recents)] {
             button.connect_toggled(glib::clone!(
@@ -1401,7 +1431,8 @@ impl Browser {
         };
         let scale = self.root.upgrade().map_or(1.0, |root| surface_scale(&root));
         let preset = settings.presets_folder.join(&item.path);
-        if let Err(e) = player::play(&preset, &item.name, item.favorite.get(), &settings, screen, scale) {
+        let gain = self.microphone_gain(&settings);
+        if let Err(e) = player::play(&preset, &item.name, item.favorite.get(), &settings, gain, screen, scale) {
             eprintln!("projectm-launcher: the player can’t be started: {e}");
             if let Some((details, _)) = self.details.borrow().as_ref() {
                 details.start.set_label("The player can’t be started");
@@ -1492,6 +1523,8 @@ impl Browser {
         }
         let words = search_words(&self.search.text());
         if *self.words.borrow() != words {
+            // Searching leaves preferences like Cancel does.
+            self.dismiss_preferences();
             self.words.replace(words);
             self.refresh(false);
         }
@@ -1536,6 +1569,7 @@ impl Browser {
 
     /// Favorites or Recents, or neither, takes effect at once.
     fn choose_list(&self, list: Option<List>) {
+        self.dismiss_preferences();
         let filters = Filters { list, ..self.filters.get() };
         self.show_filters(filters);
         self.filters.set(filters);
@@ -1550,10 +1584,96 @@ impl Browser {
             intensity: intensity_at(self.intensity.selected()),
             no_flashing: self.no_flashing.is_active(),
         };
+        // Filtering leaves preferences like Cancel does.
+        self.dismiss_preferences();
         self.close_popup();
         if filters != self.filters.replace(filters) {
             self.refresh(false);
         }
+    }
+
+    // ---- Preferences ----
+
+    /// Shows preferences in place of the results and footer, with Cancel and Save in the header.
+    fn open_preferences(self: &Rc<Self>) {
+        if self.preferences.borrow().is_some() {
+            return;
+        }
+        self.close_popup();
+        self.close_details();
+        self.stop_preview();
+        let this = Rc::downgrade(self);
+        let preferences = Preferences::new(move |closed| {
+            // Once the page's own handler is done with.
+            let this = this.clone();
+            glib::idle_add_local_once(move || {
+                if let Some(this) = this.upgrade() {
+                    this.preferences_closed(closed);
+                }
+            });
+        });
+        let preferences = match preferences {
+            Ok(preferences) => preferences,
+            Err(e) => return eprintln!("projectm-launcher: preferences can’t be opened: {e}"),
+        };
+        self.preferences_page.append(&preferences.page);
+        self.preferences_page.set_visible(true);
+        self.browse_page.set_visible(false);
+        self.header.set_end_widget(Some(&preferences.actions));
+        self.preferences.replace(Some(preferences));
+    }
+
+    /// Back to the results, with nothing saved.
+    fn dismiss_preferences(&self) {
+        let Some(preferences) = self.preferences.take() else { return };
+        self.preferences_page.remove(&preferences.page);
+        self.preferences_page.set_visible(false);
+        self.browse_page.set_visible(true);
+        self.header.set_end_widget(Some(&self.header_end));
+    }
+
+    fn preferences_closed(self: &Rc<Self>, closed: Closed) {
+        self.dismiss_preferences();
+        match closed {
+            Closed::Canceled => {}
+            Closed::Saved => self.reload_settings(),
+            Closed::Rebuild => {
+                // The player would skew the performance profiles.
+                player::close();
+                if let Some(rebuild) = self.rebuild.borrow().as_ref() {
+                    rebuild();
+                }
+            }
+        }
+    }
+
+    /// Takes in saved preferences: the open player gets the new gain, and a new frame rate changes
+    /// the performance levels.
+    fn reload_settings(self: &Rc<Self>) {
+        let settings = match self.inventory.borrow().settings() {
+            Ok(settings) => settings,
+            Err(e) => return eprintln!("projectm-launcher: the settings can’t be read: {e}"),
+        };
+        let fps_changed = self.settings.borrow().fps != settings.fps;
+        if settings.audio_source == AudioSource::Microphone {
+            player::set_gain(self.microphone_gain(&settings));
+        }
+        self.settings.replace(settings);
+        if fps_changed {
+            self.load();
+        }
+    }
+
+    /// The gain of the chosen microphone; 0 for System audio.
+    fn microphone_gain(&self, settings: &Settings) -> f64 {
+        if settings.audio_source != AudioSource::Microphone {
+            return 0.0;
+        }
+        let key = microphones::gain_key(settings.microphone.as_deref());
+        self.inventory.borrow().microphone_gain(key).unwrap_or_else(|e| {
+            eprintln!("projectm-launcher: the microphone gain can’t be read: {e}");
+            0.0
+        })
     }
 
     fn save_audio_source(&self, source: AudioSource) {

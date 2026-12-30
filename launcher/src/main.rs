@@ -8,8 +8,10 @@ mod estimate;
 mod film;
 mod gradient_label;
 mod intensity;
+mod microphones;
 mod onboarding;
 mod player;
+mod preferences;
 mod progress;
 mod ratio_bin;
 mod runner;
@@ -96,7 +98,11 @@ fn show(window: &adw::ApplicationWindow, screen: Screen) {
         Screen::Setup => onboarding::screen(again),
         // Skipping ahead leaves the run unfinished, so a restart comes back here.
         Screen::Progress => progress::screen(again, browse),
-        Screen::Browser => browser::screen(),
+        Screen::Browser => browser::screen(glib::clone!(
+            #[weak]
+            window,
+            move || show(&window, Screen::Progress)
+        )),
     };
     match content {
         Ok(content) => window.set_content(Some(&content)),

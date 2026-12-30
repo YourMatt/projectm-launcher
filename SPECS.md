@@ -131,13 +131,14 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
 ### F3 — Saved settings
 
 - **Presets folder:** the watched folder; every preset in it and its subfolders is inventoried and can be launched. Default: `/usr/share/projectM/presets`.
-- **Audio source:** a choice between **System audio** (what's playing on the device) and **Microphone**.
-  - **Microphone gain:** shown when Microphone is selected. A slider that sets how much the microphone's sound is amplified for the visualization.
+- **Audio source:** a choice between **System audio** (what's playing on the device) and **Microphone**. Chosen with the switch in the header, not in preferences.
+  - **Microphone:** which one, when more than one is connected.
+  - **Microphone gain:** a slider that sets how much the microphone's sound is amplified for the visualization.
   - **Level meter:** next to the slider, showing live how loud the sound the microphone is picking up is, with the gain applied, so the user can set the slider while talking or playing music near the device.
 - **Preview audio:** the audio clip that drives every preview clip, thumbnail and intensity score (F4, F6). Default: the default track bundled with the app. The user can choose their own clip instead, through a file picker. Changing it makes existing previews out of date (see Preview audio in the implementation notes).
 - **Preview size:** width and height of preview clips and thumbnails. Default: 600×400 (3:2). The user can set any size from 50 to 3,600 px per side, including a different aspect ratio, with a live estimate of the inventory's time and disk space. Changing it makes existing previews out of date (see Preview size in the implementation notes).
 - **Performance:** FPS, mesh size, render scale (render below screen resolution and scale up; e.g. 0.5 keeps the heaviest tested preset at 30 fps).
-- **Display:** which screen the player uses (F9, later).
+- **Display:** which screen the player uses (F9, later). Chosen next to Start preset in the details pane when an external screen is attached, not in preferences.
 - The launcher owns these values and passes them to the player at every launch.
 - **Decided 2026-12-19:** settings are saved in the inventory database, so everything the launcher keeps is in one file. Microphone gain is saved per microphone.
 - **Cleanup:** shown in preferences only when there are inactive presets (presets no longer found in the presets folder). It lists how many inactive presets there are and how much disk space removing them would free, then removes them after confirmation.
@@ -194,7 +195,7 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
 ### F9 — Display selection (planned, later)
 
 - First version: single screen; the visualization plays within the app.
-- Later: a **Display** setting with main screen, second screen, or both.
+- Later: a choice of main screen, second screen, or both, next to Start preset in the details pane when an external screen is attached.
 - **Second screen:** the visualization goes fullscreen on the external display while the launcher stays on the tablet, where the touchscreen is.
 - **Both:** rendered once and mirrored to the other display, not rendered twice.
 - If the chosen display is disconnected, playback falls back to the main screen.
@@ -209,9 +210,14 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
 - **Reach:** the tablet is mounted so the top of the screen is easier to reach than the bottom. Put controls in the header bar or near the top of each view and dialog, in both orientations. Avoid bottom bars and bottom sheets.
 - Preset browser: a custom grid widget, since the **Load more** link has to sit below the results. Results show 20 rows at a time, and thumbnails are loaded only for tiles near the view and released far from it, which matters with about 14,000 presets.
 - Preview clips: decoded by an ffmpeg child process into textures, in the browser and the progress screen's filmstrip. `GtkMediaFile` isn't used: with GTK 4.24, releasing one breaks the window's OpenGL context so that it stops redrawing.
-- Settings: an `AdwPreferencesDialog` for the presets folder, preview audio, audio source, performance and display options.
-- **Preferences header:** **All presets** (back) on the left, the app name in the middle, and **Save preferences** on the right. No footer, following the reach rule above. There is no separate Cancel: going back with unsaved changes asks whether to discard them.
-- **Cleanup in preferences:** a "Maintenance" group in the preferences dialog, visible only when there are inactive presets. It shows e.g. "312 inactive presets · 128 MB" and a **Remove** button. A confirmation dialog follows (floating, buttons at the top). Removing deletes their clips, thumbnails and database records.
+- **Preferences:** a full screen, not a dialog, in sections: Preset library (presets folder, inactive presets), Preview rendering (preview audio, preview size), Audio input (microphone, microphone gain with level meter) and Performance (frame rate, mesh size, render scale). The audio source stays in the browser header and the display choice next to Start preset, so neither is repeated here.
+  - **Built** 2026-12-29 as a page of the browser screen: it takes the place of the results and the footer, and the header stays, so the search and filters work as before.
+  - **Values:** preview size 50–3,600 px per side (as in onboarding, with Reset), frame rate 10–60 fps, mesh 8–256 per side, render scale 50%, 75% or 100% (a saved value between those is kept until another is chosen). An invalid value is marked and turns Save off, as do a folder without presets, a preview audio still being checked, and previews that wouldn't fit on the drive.
+  - **Inactive presets** are removed straight away after their own confirmation, not on Save.
+  - **Changes that need the inventory:** the presets folder, the preview audio and the preview size. Save first asks "Rebuild previews?", with the time and space it takes (Keep editing / Save and rebuild). Continuing saves, starts an inventory run and opens the progress screen, as at the end of onboarding. Other changes are saved and the browser comes back; a new frame rate updates the performance levels, and a new gain reaches an open player.
+  - **Mesh size and profiles:** **Decided 2026-12-29:** a new mesh size doesn't measure the performance profiles again, though they were measured with the old one. Saving it never starts an inventory.
+- **Preferences header:** the standard header (logo and app name, then the search field), with **Cancel** and **Save** on the right in place of the sound input switch and preferences button. No footer, following the reach rule above. Nothing takes effect until Save. Cancel goes back to the browser without saving and without asking. The search field works as it does in the browser; searching or filtering from it counts as Cancel and goes back to the browser's results.
+- **Cleanup in preferences:** an "Inactive presets" row in the Preset library section, visible only when there are inactive presets. It shows e.g. "312 inactive presets · 128 MB" and a **Remove** button. A confirmation dialog follows (floating, buttons at the top). Removing deletes their clips, thumbnails and database records.
 - The disk-space figure is the total size of the inactive presets' clip and thumbnail files only; the space saved in the database is not counted.
 - **Preview playback triggers:**
   - Mouse: `GtkEventControllerMotion` on each tile; start on enter, stop on leave.
@@ -225,7 +231,7 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
 - **Favorites list:** un-favoriting a preset while the Favorites list is shown removes it from the results.
   - Only one preview plays at a time, to keep video decoding light on this GPU.
 - Playback runs in a separate player process started by the launcher, like the background renderer (see Player).
-- Installed on the device: GTK 4.24 and libadwaita 1.10, new enough for `AdwPreferencesDialog` (libadwaita 1.5+); Rust 1.99 and Cargo (Debian packages) plus libclang for binding generation. Not yet installed: the GTK4 / libadwaita development packages. libprojectM 4 is built (see Target environment).
+- Installed on the device: GTK 4.24 and libadwaita 1.10; Rust 1.99 and Cargo (Debian packages) plus libclang for binding generation. Not yet installed: the GTK4 / libadwaita development packages. libprojectM 4 is built (see Target environment).
 - **Code layout:** one Cargo workspace with three programs (launcher, player, renderer) and a shared library crate that wraps libprojectM 4 and holds the common settings and preset-loading code. A second library crate, `projectm-inventory`, holds the launcher's database (see Output formats and storage). Player and renderer stay separate processes for crash isolation.
 - Suggested crates: `rusqlite` for the inventory database; `sdl2` for the player's window; `libpulse-simple-binding` for live audio; `khronos-egl` for offscreen rendering; `glow` for OpenGL calls such as timestamp queries. libprojectM 4 bindings: use an existing bindings crate if it matches the built version, otherwise generate them with `bindgen`. ffmpeg runs as a child process, not linked in.
 
@@ -277,7 +283,7 @@ Background only: since the own player was chosen (2026-12-16), the launcher no l
 - **Exactly one preset:** loads the chosen preset directly, with the preset lock on, hard cuts off and no timed switching. No idle screen, no preset-folder scan.
 - **Window:** SDL2, OpenGL 3.3, full screen and HiDPI, Wayland app ID `projectm-player`. Debian's SDL2 is the compatibility layer on top of SDL3, which picks X11 (XWayland) by default; the player asks for Wayland first. Under XWayland it rendered at half resolution and only about 1 fps. SDL can also open full screen on a chosen display (`--display`), which F9 needs.
 - Not embedded in the launcher's own window: that would mean loading libprojectM inside the launcher and losing crash isolation.
-- **Live audio:** captures from the chosen PulseAudio source (`--source`; a microphone or a sink's `.monitor`; default source if omitted) on its own thread, through the simple libpulse API. Microphone gain (planned): `--gain <dB>` at start and a `gain <dB>` command while running, applied to the samples before projectM (see Audio source and microphone gain). It requests 512-frame (\~12 ms) chunks itself, so the PipeWire latency rule that projectM-pulseaudio needed isn't required.
+- **Live audio:** captures from the chosen PulseAudio source (`--source`; a microphone or a sink's `.monitor`; default source if omitted) on its own thread, through the simple libpulse API. Microphone gain: `--gain <dB>` at start and a `gain <dB>` command while running, applied to the samples before projectM (see Audio source and microphone gain). It requests 512-frame (\~12 ms) chunks itself, so the PipeWire latency rule that projectM-pulseaudio needed isn't required.
 - Runs on the real clock; the virtual clock is only for the renderer.
 - **Settings at start, as arguments:** preset, audio source, FPS, mesh size, render scale, display, UI scale. No config files.
 - **Render scale** (`--scale`): renders below screen resolution into an offscreen buffer and scales it up, as a performance setting (F3).
@@ -321,11 +327,11 @@ Background only: since the own player was chosen (2026-12-16), the launcher no l
 
 ### Audio source and microphone gain (F3)
 
-- **System audio** captures the monitor of the default output (what's playing), following the output if it changes (e.g. headphones plugged in). **Microphone** captures the default input. If more than one microphone is connected (e.g. a USB microphone), a dropdown under the choice picks which one.
-- Shown in preferences as a pair of toggle buttons (`AdwToggleGroup`) or two radio rows, with the microphone rows below, visible only when Microphone is selected.
-- **Gain slider:** a `GtkScale` from −20 dB to +20 dB, default 0 dB, saved as soon as it changes. The gain is applied by the player to the captured samples before they reach projectM, not by changing the system's microphone volume, so other apps (calls, recordings) aren't affected.
-- **Level meter:** a `GtkLevelBar` next to the slider, updated about 20 times a second while the preferences dialog is open. The launcher opens its own short-lived capture of the selected microphone for this (same libpulse capture as the player), applies the slider's gain, and shows the peak level. Marked zones: too quiet (below about −30 dB), good, and clipping (at or above full scale), so the right setting is obvious without numbers. The capture stops when the dialog closes or System audio is selected.
-- Passed to the player at launch with the source (`--gain`), and also applied live if the player is already running (a `gain <dB>` command on its standard input).
+- **System audio** captures the monitor of the default output (what's playing), following the output if it changes (e.g. headphones plugged in). **Microphone** captures the default input. If more than one microphone is connected (e.g. a USB microphone), a dropdown in preferences picks which one: **Default input** or one of the microphones PipeWire lists (`pw-dump`). One that was chosen but isn't connected is listed as not connected.
+- The choice is the System / Mic switch in the browser header. Preferences has only the microphone rows, shown whichever source is chosen.
+- **Gain slider:** a `GtkScale` from −20 dB to +20 dB, default 0 dB, saved with the rest of preferences on Save. The gain is applied by the player to the captured samples before they reach projectM, not by changing the system's microphone volume, so other apps (calls, recordings) aren't affected.
+- **Level meter:** below the slider, updated about 20 times a second while the preferences screen is open. The launcher opens its own short-lived capture of the selected microphone for this (same libpulse capture as the player), applies the slider's gain, and shows the peak level. Marked zones: too quiet (below about −30 dB), good, and clipping (at or above full scale), so the right setting is obvious without numbers. The capture stops when the preferences screen closes.
+- Passed to the player at launch with the source (`--gain`), and also applied live on Save if the player is already running (a `gain <dB>` command on its standard input).
 - Gain is per microphone, so switching between the built-in and a USB microphone keeps each one's setting.
 - System audio has no gain slider: its level follows what's playing and the device's volume.
 - **Default for this device:** the built-in microphone currently runs hot (see Player test results), so its gain likely needs to start below 0 dB; the meter makes this easy to set during onboarding or later in preferences.
@@ -336,7 +342,7 @@ Background only: since the own player was chosen (2026-12-16), the launcher no l
 - **Choosing a clip:** a button that opens the standard GTK file picker, filtered to audio files (WAV, FLAC, MP3, Ogg and similar), next to the clip's name and a play button (played with `ffplay`) to hear it. Same pattern as choosing the presets folder.
 - **Stored as a copy:** the launcher converts the chosen file with ffmpeg to a WAV in the app's data folder, since the renderer reads WAV only. Moving or deleting the original then doesn't affect the inventory.
 - **Length:** previews use the first 10 s. A shorter clip is looped to 10 s. The app shows this when the clip is chosen.
-- **Changing the audio later:** every preview clip, thumbnail and intensity score depends on it, so all become out of date. The launcher asks before re-rendering, with the time and disk estimate (see Preview size; about 14 hours for the default folder at 600×400, since cost profiles are kept), and re-renders in the background. Old previews stay visible until each one is replaced. Keeping the default track avoids this entirely.
+- **Changing the audio later:** every preview clip, thumbnail and intensity score depends on it, so all become out of date. The launcher asks before re-rendering, with the time and disk estimate (see Preview size; about 14 hours for the default folder at 600×400, since cost profiles are kept), then opens the progress screen for the run (see Preferences). Old previews stay in the browser until each one is replaced. Keeping the default track avoids this entirely.
 - The database records which audio (by content hash) each preset's preview was rendered with, so out-of-date previews are found after an interruption or restart.
 
 ### Preview size (F3, F4, F8)
@@ -347,9 +353,9 @@ Background only: since the own player was chosen (2026-12-16), the launcher no l
 - **Controls:** width and height fields, each **50 to 3,600 px**, with a **Reset to default** button. Odd values are rounded up to the next even number, since H.264 needs even sizes; the field shows the rounded value.
 - **Estimate shown live** under the fields, updated as the values change, for the presets currently in the folder: rough total time for the inventory and the disk space for all clips and thumbnails. Time includes the full-resolution performance profile (F5), which doesn't depend on the preview size.
   - **How it's estimated:** the launcher ships a table of measured time and size per preset at several pixel counts (below) and interpolates between them by pixel count. Once an inventory is running, the remaining time is recalculated from the presets rendered so far.
-- **Not enough disk space blocks continuing:** if the estimated disk space, plus a 10% margin and 1 GB kept free, exceeds the free space where previews are stored, **Start** (onboarding) or **Apply** (preferences) is disabled, and the estimate shows how much more space is needed. When re-rendering, the space used by the current previews counts as available, since each is replaced as its new one is written.
+- **Not enough disk space blocks continuing:** if the estimated disk space, plus a 10% margin and 1 GB kept free, exceeds the free space where previews are stored, **Start** (onboarding) or **Save** (preferences) is disabled, and the estimate shows how much more space is needed. When re-rendering, the space used by the current previews counts as available, since each is replaced as its new one is written.
 - **Running out during an inventory:** if free space drops below 1 GB anyway (other files grew), the inventory pauses and shows why: on the progress screen during onboarding, otherwise in the browser. It resumes by itself once space is freed.
-- **Changing the size later** makes every preview out of date, like changing the preview audio: the launcher asks before re-rendering (the "Confirm preview re-render" dialog, with the new estimate) and re-renders in the background. Old previews stay visible until each one is replaced. Intensity scores are recomputed from the new clips. Cost profiles are kept, since they don't depend on the preview size or audio, so the estimate for a re-render leaves out the profile time.
+- **Changing the size later** makes every preview out of date, like changing the preview audio: the launcher asks before re-rendering ("Rebuild previews?", with the new estimate), then opens the progress screen for the run (see Preferences). Old previews stay in the browser until each one is replaced. Intensity scores are recomputed from the new clips. Cost profiles are kept, since they don't depend on the preview size or audio, so the estimate for a re-render leaves out the profile time.
 - **Measured on this device** (20 presets from the inventory test at the three smaller sizes, 10 at the next two, one 2-second clip at 3,600×3,600, scaled up from the 1,920×1,280 results; on battery), with totals for the default folder's 13,983 presets:
 
 | **Size** | **Preview time per preset** | **Clip + thumbnail** | **Previews, all presets** | **Disk, all presets** |
@@ -408,7 +414,8 @@ The launcher runs the steps itself, so it knows which one is active without extr
   - **Decided 2026-12-19:** the inventory doesn't pause on battery; whether to run it unplugged is up to the user. Profiling on battery reads 12–70% slower (see Measurements), so each profile records the power source it was measured on (AC or battery), which leaves the option of re-profiling those presets later.
 - **When the last preset is done,** the launcher switches to the browser automatically. Onboarding is then marked complete.
 - **Restart during the inventory:** the launcher reopens on the progress screen. Counters, disk used and the start time come from the database; the run continues with the next preset not yet done.
-- There is no way to leave the progress screen for the browser or preferences until the run is done.
+- There is no way to leave the progress screen for the browser or preferences until the run is done, other than Skip ahead.
+- **Rebuilding after a change in preferences** uses the same screen, with the eyebrow "REBUILDING PREVIEWS" and no Cancel: canceling would delete the new previews and leave those presets without any. It ends by finishing or skipping ahead, and a skipped run resumes at the next start as usual.
 - **Cancel:** **Decided 2026-12-19:** a **Cancel** button on the right of the header, and it always asks for confirmation. Canceling throws the run away, so the next Start begins the inventory from scratch.
   - Confirmation dialog: "Cancel building previews?" / "The 1,284 previews made so far will be deleted. When you start again, the inventory begins from scratch." Buttons: **Keep building** (default) and **Cancel and delete** (destructive style).
   - On confirm: the current render is stopped, the run's clips, thumbnails, profiles and intensity scores are deleted along with its database records, onboarding is reset to not started, and the launcher returns to the setup screen with the previous choices (folder, track, preview size) filled in.
@@ -429,7 +436,7 @@ The launcher runs the steps itself, so it knows which one is active without extr
   - Main purpose: if the user moves the presets folder and hasn't yet updated the location in the launcher, every preset goes inactive. Updating the location brings them all back without re-rendering thousands of clips.
 - **Matching presets:** a preset is identified by its path **relative to the presets folder** (e.g. `presets_cream_of_the_crop/name.milk`), not its full path, so moving the whole folder still matches. Whether it changed is decided by a hash of the file's contents, not its modification time, because moving or copying a folder to another drive can reset modification times and would otherwise trigger a full re-render.
 - **Presets folder missing:** if the configured folder doesn't exist at all, show a banner at the top of the browser ("Presets folder not found") with a button to choose a new location, instead of just showing an empty grid.
-- **Changing the presets folder later** triggers the same rescan against the new folder.
+- **Changing the presets folder later** is confirmed like a new preview size, then the progress screen shows the run: the new folder is scanned and its presets without previews are rendered.
 - **Onboarding estimate:** see Preview size. At the default 600×400, about 7.1 s and 0.97 MB per preset including the full-resolution profile: roughly 28 hours and 14 GB for the default folder. (The 300-preset test at 320×180 gave 6.4 s and 0.36 MB: 25 hours and 5 GB.)
 - If the inventory is interrupted, the next start resumes where it stopped instead of repeating onboarding.
 

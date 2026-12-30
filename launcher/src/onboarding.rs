@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 const DEFAULT_FOLDER: &str = "/usr/share/projectM/presets";
-const DEFAULT_SIZE: (u32, u32) = (600, 400);
-const SIZE_RANGE: std::ops::RangeInclusive<u32> = 50..=3600;
+pub const DEFAULT_SIZE: (u32, u32) = (600, 400);
+pub const SIZE_RANGE: std::ops::RangeInclusive<u32> = 50..=3600;
 
 const AUDIO_HINT: &str = "Drives every preview. Not used for live playback.";
 const SIZE_HINT: &str =
@@ -124,6 +124,7 @@ impl Setup {
         let content = column(28, "setup");
 
         let introduction = introduction(
+            "FIRST-TIME SETUP",
             &label("Welcome", "welcome"),
             &text(
                 "Choose your presets and how their previews are made. Previews are analyzed for intensity and \
@@ -549,16 +550,16 @@ impl Setup {
 
 // ---- Values ----
 
-fn entry_value(entry: &gtk::Entry) -> Option<u32> {
+pub fn entry_value(entry: &gtk::Entry) -> Option<u32> {
     entry.text().trim().parse().ok()
 }
 
 /// A valid preview width or height, rounded up to even, which H.264 needs.
-fn even_size(value: u32) -> Option<u32> {
+pub fn even_size(value: u32) -> Option<u32> {
     SIZE_RANGE.contains(&value).then(|| value.next_multiple_of(2))
 }
 
-fn round_up_to_even(entry: &gtk::Entry) {
+pub fn round_up_to_even(entry: &gtk::Entry) {
     if let Some(value) = entry_value(entry).and_then(even_size)
         && entry.text() != value.to_string()
     {
@@ -568,7 +569,7 @@ fn round_up_to_even(entry: &gtk::Entry) {
 
 // ---- Widgets ----
 
-fn size_entry(name: &str) -> gtk::Entry {
+pub fn size_entry(name: &str) -> gtk::Entry {
     let entry = gtk::Entry::builder()
         .input_purpose(gtk::InputPurpose::Digits)
         .max_length(4)
@@ -584,14 +585,14 @@ fn size_entry(name: &str) -> gtk::Entry {
 }
 
 /// A value shown in a recessed field. The user changes it with the button next to it.
-fn field(icon: gtk::Image, value: &gtk::Label) -> gtk::Box {
+pub fn field(icon: gtk::Image, value: &gtk::Label) -> gtk::Box {
     let field = gtk::Box::builder().spacing(7).valign(gtk::Align::Center).css_classes(["well"]).build();
     field.append(&icon);
     field.append(value);
     field
 }
 
-fn setting(title: &str, description: &gtk::Label, spacing: i32, controls: &[&gtk::Widget]) -> gtk::Box {
+pub fn setting(title: &str, description: &gtk::Label, spacing: i32, controls: &[&gtk::Widget]) -> gtk::Box {
     let copy = column(4, "copy");
     copy.set_hexpand(true);
     copy.set_valign(gtk::Align::Center);

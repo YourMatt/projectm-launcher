@@ -52,9 +52,9 @@ pub fn app_title() -> gtk::Box {
 }
 
 /// The large text at the top of a screen.
-pub fn introduction(title: &gtk::Label, lead: &gtk::Label) -> gtk::Box {
+pub fn introduction(eyebrow: &str, title: &gtk::Label, lead: &gtk::Label) -> gtk::Box {
     let introduction = column(8, "introduction");
-    introduction.append(&label("FIRST-TIME SETUP", "eyebrow"));
+    introduction.append(&label(eyebrow, "eyebrow"));
     introduction.append(title);
     introduction.append(lead);
     introduction

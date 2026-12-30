@@ -31,6 +31,14 @@ impl Estimate {
         Self { seconds: presets * (seconds + PROFILE_SECONDS), bytes: presets * bytes }
     }
 
+    /// Rendering the previews again: the performance profiles are kept, since they don't depend on
+    /// the preview size or audio.
+    pub fn previews_only(presets: u64, (width, height): (u32, u32)) -> Self {
+        let (seconds, bytes) = per_preview(f64::from(width) * f64::from(height));
+        let presets = presets as f64;
+        Self { seconds: presets * seconds, bytes: presets * bytes }
+    }
+
     /// How much more free space is needed before the previews fit; 0 if they do.
     pub fn missing_bytes(&self, free: f64) -> f64 {
         (self.bytes * 1.1 + RESERVE_BYTES - free).max(0.0)
