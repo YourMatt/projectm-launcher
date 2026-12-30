@@ -55,7 +55,7 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
       - Show recents. Tap button to apply. No other filters will apply besides keyword search.
       - Performance level: Any, Light, Medium, Heavy or Extreme, chosen on a slider. Defaults to Any. The levels are the cost tag (F5) at the chosen frame rate.
       - Intensity level: Any, or one of 1 to 5, chosen on a slider. Defaults to Any.
-      - Each slider always has one stop chosen, shown by its handle and named in its readout. Any lets every preset through; the other stops show only presets at exactly that level. Tapping or dragging moves the handle.
+      - Each slider always has one stop chosen, shown by its handle sitting over that stop's name; there's no separate readout above the slider. Any lets every preset through; the other stops show only presets at exactly that level. Tapping or dragging moves the handle.
       - Toggle to exclude flashy presets.
     - Includes a button to Apply, which applies changes and closes the popup.
   - Result order

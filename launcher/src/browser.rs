@@ -208,11 +208,6 @@ fn shuffle<T>(items: &mut [T], seed: u64) {
     }
 }
 
-/// What a level slider's choice reads as.
-fn describe_stop<'a>(stops: &[&'a str], stop: usize) -> &'a str {
-    stops[stop].split_whitespace().next().unwrap_or_default()
-}
-
 /// The performance slider's stop for a filter, and back.
 fn performance_stop(cost: Option<Cost>) -> usize {
     cost.and_then(|cost| COSTS.iter().position(|c| *c == cost)).map_or(0, |i| i + 1)
@@ -527,9 +522,7 @@ struct Browser {
     /// The filters that Favorites and Recents set aside.
     filter_controls: gtk::Box,
     performance: StopSlider,
-    performance_readout: gtk::Label,
     intensity: StopSlider,
-    intensity_readout: gtk::Label,
     no_flashing: gtk::Switch,
     apply: gtk::Button,
 }
@@ -663,9 +656,7 @@ impl Browser {
             recents: quick(icon!("clock", 21), "Recents"),
             filter_controls: column(18, "filter-controls"),
             performance: StopSlider::new(&LEVELS),
-            performance_readout: label("Any", "readout"),
             intensity: StopSlider::new(&INTENSITIES),
-            intensity_readout: label("Any", "readout"),
             no_flashing: gtk::Switch::builder().valign(gtk::Align::Center).focus_on_click(false).build(),
             apply: button("Apply", &["raised", "accent", "apply"]),
         });
@@ -767,22 +758,15 @@ impl Browser {
         popup.set_margin_top(HEADER_HEIGHT + 9);
         popup.set_visible(false);
 
-        let section = |title: &str, readout: Option<&gtk::Label>| {
-            let heading = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let section = |title: &str| {
             let title = label(title, "section-title");
-            title.set_hexpand(true);
-            title.set_valign(gtk::Align::Baseline);
-            heading.append(&title);
-            if let Some(readout) = readout {
-                readout.set_valign(gtk::Align::Baseline);
-                heading.append(readout);
-            }
+            title.set_halign(gtk::Align::Start);
             let section = column(9, "filter-section");
-            section.append(&heading);
+            section.append(&title);
             section
         };
 
-        let lists = section("Quick lists", None);
+        let lists = section("Quick lists");
         let buttons = gtk::Box::builder().spacing(11).homogeneous(true).build();
         buttons.append(&self.favorites);
         buttons.append(&self.recents);
@@ -791,9 +775,9 @@ impl Browser {
         popup.append(&lists);
         popup.append(&divider());
 
-        let performance = section("Performance", Some(&self.performance_readout));
+        let performance = section("Performance");
         performance.append(&self.performance);
-        let intensity = section("Intensity", Some(&self.intensity_readout));
+        let intensity = section("Intensity");
         intensity.append(&self.intensity);
         let flashing = gtk::Box::builder().spacing(11).build();
         let words = column(3, "toggle-text");
@@ -894,16 +878,6 @@ impl Browser {
                 }
             ));
         }
-        self.performance.connect_changed(glib::clone!(
-            #[weak(rename_to = this)]
-            self,
-            move |slider| this.performance_readout.set_label(describe_stop(&LEVELS, slider.selected()))
-        ));
-        self.intensity.connect_changed(glib::clone!(
-            #[weak(rename_to = this)]
-            self,
-            move |slider| this.intensity_readout.set_label(describe_stop(&INTENSITIES, slider.selected()))
-        ));
         self.apply.connect_clicked(glib::clone!(
             #[weak(rename_to = this)]
             self,
@@ -1778,14 +1752,6 @@ mod tests {
         assert_ne!(numbers, (0..100).collect::<Vec<_>>());
         numbers.sort();
         assert_eq!(numbers, (0..100).collect::<Vec<_>>());
-    }
-
-    #[test]
-    fn stop_readouts() {
-        assert_eq!(describe_stop(&LEVELS, 0), "Any");
-        assert_eq!(describe_stop(&LEVELS, 2), "Medium");
-        assert_eq!(describe_stop(&INTENSITIES, 1), "1");
-        assert_eq!(describe_stop(&INTENSITIES, 5), "5");
     }
 
     #[test]
