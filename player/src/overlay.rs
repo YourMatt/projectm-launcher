@@ -1,6 +1,7 @@
 //! The touch controls, shown at the top of the screen after a tap (the easy-to-reach part on this
 //! device): the preset's name at the left, and a heart and a close button at the right, over a
-//! shade that keeps them readable on bright frames.
+//! shade that keeps them readable on bright frames. With them, a footer at the bottom left shows
+//! the live frame rate and the CPU and GPU time of each frame, over a shade of its own.
 //!
 //! Sizes follow the Figma board "Fullscreen player", whose pixels are 1.5 times the launcher's
 //! (so a `ui_scale` of 1.5 draws them one to one). The controls are drawn with Cairo and Pango
@@ -23,6 +24,19 @@ const NAME_TRACKING: f32 = -0.8;
 /// The shade's height; it fades from 55% black at the top to clear.
 const SHADE_HEIGHT: f32 = 300.0;
 const SHADE_OPACITY: f64 = 0.55;
+/// The footer's shade, fading from 55% black at the bottom to clear.
+const FOOTER_SHADE_HEIGHT: f32 = 240.0;
+/// The footer's labels ("FPS", "CPU", "GPU") and values, side by side on one baseline.
+const STAT_LABEL_SIZE: f32 = 26.0;
+const STAT_LABEL_TRACKING: f32 = 1.5;
+const STAT_LABEL_OPACITY: f64 = 0.7;
+const STAT_VALUE_SIZE: f32 = 34.0;
+const STAT_VALUE_TRACKING: f32 = -0.4;
+/// Between a label and its value, and between one value and the next label.
+const LABEL_GAP: f32 = 14.0;
+const STAT_GAP: f32 = 56.0;
+const STAT_LABELS: [&str; 3] = ["FPS", "CPU", "GPU"];
+const TEXT_COLOR: (f64, f64, f64) = (0.949, 0.965, 0.984);
 
 const CLOSE_SVG: &[u8] = include_bytes!("../icons/close.svg");
 const HEART_SVG: &[u8] = include_bytes!("../icons/heart.svg");
@@ -80,9 +94,18 @@ impl Layout {
         x >= bx - slack && x <= bx + bw + slack && y >= by - slack && y <= by + bh + slack
     }
 
-    /// The picture's height: the shade, which the controls sit within.
+    /// The top picture's height: the shade, which the controls sit within.
     fn band(&self) -> i32 {
-        ((SHADE_HEIGHT * self.scale).ceil() as i32).clamp(1, self.height.max(1.0) as i32)
+        self.band_of(SHADE_HEIGHT)
+    }
+
+    /// The footer picture's height.
+    fn footer_band(&self) -> i32 {
+        self.band_of(FOOTER_SHADE_HEIGHT)
+    }
+
+    fn band_of(&self, board_height: f32) -> i32 {
+        ((board_height * self.scale).ceil() as i32).clamp(1, self.height.max(1.0) as i32)
     }
 }
 
@@ -94,16 +117,27 @@ struct Shown {
     favorite: bool,
 }
 
+/// What the footer shows.
+#[derive(Clone, Debug, PartialEq)]
+struct Footer {
+    layout: Layout,
+    values: [String; 3],
+}
+
 pub struct Overlay {
     program: glow::Program,
     vao: glow::VertexArray,
     vbo: glow::Buffer,
     texture: glow::Texture,
+    footer_texture: glow::Texture,
     opacity: glow::UniformLocation,
     title: String,
     favorite: bool,
-    /// What the texture holds, once drawn.
+    /// The footer's values: frames per second, CPU time and GPU time, ready to show.
+    stats: [String; 3],
+    /// What the textures hold, once drawn.
     drawn: Option<Shown>,
+    footer_drawn: Option<Footer>,
 }
 
 impl Overlay {
@@ -133,15 +167,16 @@ impl Overlay {
             gl.enable_vertex_attrib_array(1);
             gl.vertex_attrib_pointer_f32(1, 2, glow::FLOAT, false, 16, 8);
             gl.bind_vertex_array(None);
-            let texture = gl.create_texture()?;
-            gl.bind_texture(glow::TEXTURE_2D, Some(texture));
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
-            gl.bind_texture(glow::TEXTURE_2D, None);
-            Ok(Self { program, vao, vbo, texture, opacity, title, favorite, drawn: None })
+            let texture = new_texture(gl)?;
+            let footer_texture = new_texture(gl)?;
+            let stats = ["–".to_string(), "–".to_string(), "–".to_string()];
+            Ok(Self { program, vao, vbo, texture, footer_texture, opacity, title, favorite, stats, drawn: None, footer_drawn: None })
         }
+    }
+
+    /// The footer's values, already formatted.
+    pub fn set_stats(&mut self, stats: [String; 3]) {
+        self.stats = stats;
     }
 
     pub fn set_title(&mut self, title: String) {
@@ -156,37 +191,36 @@ impl Overlay {
         self.favorite = favorite;
     }
 
-    /// Draws the controls into the default framebuffer, `opacity` 0..1 for fading.
+    /// Draws the controls and the footer into the default framebuffer, `opacity` 0..1 for fading.
     pub fn draw(&mut self, gl: &glow::Context, l: &Layout, opacity: f32) -> Result<(), String> {
         let shown = Shown { layout: *l, title: self.title.clone(), favorite: self.favorite };
         if self.drawn.as_ref() != Some(&shown) {
             let (pixels, width, height) = paint(&shown)?;
-            unsafe {
-                gl.bind_texture(glow::TEXTURE_2D, Some(self.texture));
-                gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
-                gl.tex_image_2d(
-                    glow::TEXTURE_2D,
-                    0,
-                    glow::RGBA8 as i32,
-                    width,
-                    height,
-                    0,
-                    glow::RGBA,
-                    glow::UNSIGNED_BYTE,
-                    glow::PixelUnpackData::Slice(Some(&pixels)),
-                );
-                gl.bind_texture(glow::TEXTURE_2D, None);
-            }
+            upload(gl, self.texture, &pixels, width, height);
             self.drawn = Some(shown);
         }
+        let footer = Footer { layout: *l, values: self.stats.clone() };
+        if self.footer_drawn.as_ref() != Some(&footer) {
+            let (pixels, width, height) = paint_footer(&footer)?;
+            upload(gl, self.footer_texture, &pixels, width, height);
+            self.footer_drawn = Some(footer);
+        }
 
-        // The band across the top, in normalized device coordinates, with the picture's top row
-        // at the top of the screen.
+        // The bands across the top and the bottom, in normalized device coordinates, with each
+        // picture's top row uppermost.
         let bottom = 1.0 - l.band() as f32 / l.height * 2.0;
+        let footer_top = -1.0 + l.footer_band() as f32 / l.height * 2.0;
+        self.draw_band(gl, l, self.texture, (1.0, bottom), opacity);
+        self.draw_band(gl, l, self.footer_texture, (footer_top, -1.0), opacity);
+        Ok(())
+    }
+
+    /// Lays a picture across the screen between `top` and `bottom` (normalized coordinates).
+    fn draw_band(&self, gl: &glow::Context, l: &Layout, texture: glow::Texture, (top, bottom): (f32, f32), opacity: f32) {
         #[rustfmt::skip]
         let quad: [f32; 24] = [
-            -1.0, 1.0, 0.0, 0.0,   1.0, 1.0, 1.0, 0.0,   1.0, bottom, 1.0, 1.0,
-            -1.0, 1.0, 0.0, 0.0,   1.0, bottom, 1.0, 1.0,   -1.0, bottom, 0.0, 1.0,
+            -1.0, top, 0.0, 0.0,   1.0, top, 1.0, 0.0,   1.0, bottom, 1.0, 1.0,
+            -1.0, top, 0.0, 0.0,   1.0, bottom, 1.0, 1.0,   -1.0, bottom, 0.0, 1.0,
         ];
         let bytes: Vec<u8> = quad.iter().flat_map(|v| v.to_ne_bytes()).collect();
         unsafe {
@@ -200,7 +234,7 @@ impl Overlay {
             gl.use_program(Some(self.program));
             gl.uniform_1_f32(Some(&self.opacity), opacity);
             gl.active_texture(glow::TEXTURE0);
-            gl.bind_texture(glow::TEXTURE_2D, Some(self.texture));
+            gl.bind_texture(glow::TEXTURE_2D, Some(texture));
             gl.bind_vertex_array(Some(self.vao));
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.vbo));
             gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &bytes, glow::STREAM_DRAW);
@@ -210,7 +244,38 @@ impl Overlay {
             gl.use_program(None);
             gl.disable(glow::BLEND);
         }
-        Ok(())
+    }
+}
+
+fn new_texture(gl: &glow::Context) -> Result<glow::Texture, String> {
+    unsafe {
+        let texture = gl.create_texture()?;
+        gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
+        gl.bind_texture(glow::TEXTURE_2D, None);
+        Ok(texture)
+    }
+}
+
+fn upload(gl: &glow::Context, texture: glow::Texture, pixels: &[u8], width: i32, height: i32) {
+    unsafe {
+        gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+        gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
+        gl.tex_image_2d(
+            glow::TEXTURE_2D,
+            0,
+            glow::RGBA8 as i32,
+            width,
+            height,
+            0,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            glow::PixelUnpackData::Slice(Some(pixels)),
+        );
+        gl.bind_texture(glow::TEXTURE_2D, None);
     }
 }
 
@@ -253,9 +318,59 @@ fn paint(shown: &Shown) -> Result<(Vec<u8>, i32, i32), String> {
             let middle = (MARGIN + CLOSE_SIZE / 2.0) as f64 * s;
             let top = middle - logical.height() as f64 / 2.0;
             name_shadow(&cr, &text, left, top + 2.0 * s, 8.0 * s)?;
-            cr.set_source_rgb(0.949, 0.965, 0.984);
+            cr.set_source_rgb(TEXT_COLOR.0, TEXT_COLOR.1, TEXT_COLOR.2);
             cr.move_to(left, top);
             pangocairo::functions::show_layout(&cr, &text);
+        }
+    }
+    surface.flush();
+    let pixels = surface.data().map_err(|e| e.to_string())?.to_vec();
+    Ok((pixels, width, height))
+}
+
+/// Paints the band across the bottom: the shade and, at the left, each label with its value.
+fn paint_footer(footer: &Footer) -> Result<(Vec<u8>, i32, i32), String> {
+    let l = &footer.layout;
+    let s = l.scale as f64;
+    let (width, height) = (l.width.max(1.0) as i32, l.footer_band());
+    let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, width, height).map_err(|e| e.to_string())?;
+    {
+        let cr = cairo::Context::new(&surface).map_err(|e| e.to_string())?;
+        let shade = cairo::LinearGradient::new(0.0, height as f64, 0.0, 0.0);
+        shade.add_color_stop_rgba(0.0, 0.0, 0.0, 0.0, SHADE_OPACITY);
+        shade.add_color_stop_rgba(1.0, 0.0, 0.0, 0.0, 0.0);
+        cr.set_source(&shade).map_err(|e| e.to_string())?;
+        cr.paint().map_err(|e| e.to_string())?;
+
+        let text = |words: &str, bold: bool, size: f32, tracking: f32| {
+            let t = pangocairo::functions::create_layout(&cr);
+            let mut font = pango::FontDescription::from_string(if bold { "Inter Variable Bold" } else { "Inter Variable Semi-Bold" });
+            font.set_absolute_size(size as f64 * s * pango::SCALE as f64);
+            t.set_font_description(Some(&font));
+            let attributes = pango::AttrList::new();
+            attributes.insert(pango::AttrInt::new_letter_spacing((tracking as f64 * s * pango::SCALE as f64) as i32));
+            t.set_attributes(Some(&attributes));
+            t.set_text(words);
+            t.set_single_paragraph_mode(true);
+            t
+        };
+        // The values' line sits on the bottom margin; the labels share its baseline.
+        let mut x = MARGIN as f64 * s;
+        for (label, value) in STAT_LABELS.iter().zip(&footer.values) {
+            let label = text(label, false, STAT_LABEL_SIZE, STAT_LABEL_TRACKING);
+            let value = text(value, true, STAT_VALUE_SIZE, STAT_VALUE_TRACKING);
+            let (_, line) = value.pixel_extents();
+            let baseline = height as f64 - MARGIN as f64 * s - line.height() as f64 + value.baseline() as f64 / pango::SCALE as f64;
+            for (t, opacity) in [(&label, STAT_LABEL_OPACITY), (&value, 1.0)] {
+                let top = baseline - t.baseline() as f64 / pango::SCALE as f64;
+                name_shadow(&cr, t, x, top + 2.0 * s, 8.0 * s)?;
+                cr.set_source_rgba(TEXT_COLOR.0, TEXT_COLOR.1, TEXT_COLOR.2, opacity);
+                cr.move_to(x, top);
+                pangocairo::functions::show_layout(&cr, t);
+                x += t.pixel_extents().1.width() as f64 + LABEL_GAP as f64 * s;
+            }
+            // What's left of the gap to the next label.
+            x += (STAT_GAP - LABEL_GAP) as f64 * s;
         }
     }
     surface.flush();

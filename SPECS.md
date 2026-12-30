@@ -122,11 +122,14 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
 - Selecting a preset opens the launcher's player showing only that preset, full screen.
 - If the player is already open, it switches to the new preset without restarting.
 - The preset stays on screen indefinitely: no timed switching, no shuffle, no beat-triggered cuts, no idle screen at start.
-- Touch controls: tapping the visualization shows controls along the top, over a shade that fades from 55% black to clear, so they stay readable on bright frames. They hide again after a few seconds, or at a tap anywhere else.
+- Touch controls: tapping the visualization shows controls along the top, over a shade that fades from 55% black to clear, so they stay readable on bright frames. They stay up for 10 seconds after the last tap, then fade out over 0.3 s; a tap anywhere else hides them at once.
   - The preset's name at the left, 50 px from the edge (mockup px). A name too long for the row ends in an ellipsis.
   - At the right, 50 px from the edge: a heart and a close button, 40 px apart, styled like the details pane's.
   - The heart marks the preset as a favorite, or unmarks it. The change is saved straight away and shows on the tile, in the details pane, and in the Favorites list. Tapping it keeps the controls up a little longer.
   - The close button stops playback.
+  - **Performance footer** (**Decided 2026-12-29**): shown and hidden with the controls, at the bottom left, 50 px from the edges, over a shade that fades up from 55% black to clear. It reads "FPS 24 · CPU 4.8 ms · GPU 32.3 ms": small capitals at 70% opacity for the labels, bold values. The values are averages over the last half second, updated as the controls stay up.
+    - CPU and GPU are the time projectM's own frame takes, measured as in the cost profiles (thread CPU time, GPU timestamps), so they compare with the details card. The controls and the render-scale stretch aren't counted.
+    - GPU times are read a few frames late, so measuring never waits for the GPU. A value that can't be measured shows "–".
 
 ### F3 — Saved settings
 
@@ -288,7 +291,7 @@ Background only: since the own player was chosen (2026-12-16), the launcher no l
 - **Settings at start, as arguments:** preset, audio source, FPS, mesh size, render scale, display, UI scale. No config files.
 - **Render scale** (`--scale`): renders below screen resolution into an offscreen buffer and scales it up, as a performance setting (F3).
 - **Commands on standard input:** `load <path>` switches preset without restarting; `quit` closes. A failed `load` keeps the previous preset; if the initial preset fails, the player closes (exit code 3).
-- **Events on standard output** (JSON, one per line) for the launcher: started, first\_frame, preset\_loaded / preset\_failed, stats every 5 s (fps, frame interval, audio level, switch requests), paused / resumed, inhibit, window, tap, closed (with the reason).
+- **Events on standard output** (JSON, one per line) for the launcher: started, first\_frame, preset\_loaded / preset\_failed, stats every 5 s (fps, frame interval, CPU and GPU time per frame, audio level, switch requests), paused / resumed, inhibit, window, tap, closed (with the reason).
 - **Controls:** a tap shows a translucent bar at the top with a close button at the right (per the Reach rule); it hides after 4 s or on another tap. Esc or Q closes it when a keyboard is attached. No text on the bar yet.
 - **UI scale:** SDL reports the window size in pixels here, so the HiDPI factor can't be derived from it. The player estimates it from the display's DPI (192 DPI → 2×); the launcher should pass its exact GTK scale factor (`--ui-scale`).
 - **Pause and screen-awake handled by the player itself** (replacing the projectM-pulseaudio helpers, which don't match the player): it stops rendering while its window is hidden or unfocused (unless a second display is connected) and holds the GNOME session idle inhibitor only while rendering on AC power. SDL's own screensaver blocking is turned off.

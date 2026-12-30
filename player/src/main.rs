@@ -4,12 +4,14 @@
 //!   load <path>       switch to another preset without restarting
 //!   title <name>      the name shown with the controls
 //!   favorite on|off   whether the heart is filled
+//!   gain <dB>         microphone gain, applied to the samples before projectM
 //!   quit              close the player
 //! Standard output carries one JSON event per line (started, first_frame, preset_loaded,
 //! preset_failed, stats, paused, resumed, inhibit, window, tap, favorite, closed).
 //!
 //! Touch: tap to show the controls at the top: the preset's name, a heart that marks it as a
-//! favorite (reported as a `favorite` event), and a close button. They hide after a few seconds.
+//! favorite (reported as a `favorite` event), and a close button. A footer at the bottom left
+//! shows the live frame rate and each frame's CPU and GPU time. They stay up for 10 seconds, then fade out.
 //! Keyboard: Esc or Q closes.
 //!
 //! The player stops rendering while its window is hidden or unfocused (unless more than one
@@ -19,6 +21,7 @@
 mod audio;
 mod inhibit;
 mod overlay;
+mod timing;
 
 use clap::Parser;
 use glow::HasContext;
@@ -80,10 +83,13 @@ struct Args {
     /// Default: estimated from the display's DPI.
     #[arg(long)]
     ui_scale: Option<f32>,
-    /// Seconds the controls stay visible after a tap
-    #[arg(long, default_value_t = 4.0)]
+    /// Seconds the controls stay fully visible after a tap, before they fade out
+    #[arg(long, default_value_t = 10.0)]
     bar_seconds: f64,
 }
+
+/// How long the controls take to fade out, after their time is up.
+const FADE_SECONDS: f64 = 0.3;
 
 /// The sample multiplier for a gain in dB.
 fn gain_factor(db: f32) -> f32 {
@@ -277,6 +283,7 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
     let mut target = if args.scale < 0.999 { Some(ScaledTarget::new(&gl, rsize.0 as i32, rsize.1 as i32)?) } else { None };
     let title = args.title.clone().unwrap_or_else(|| file_title(&args.preset));
     let mut overlay = overlay::Overlay::new(&gl, title, args.favorite)?;
+    let mut timings = timing::Timings::new(&gl)?;
 
     ev.emit("started", json!({
         "preset": args.preset, "libprojectm": projectm::version(), "video_driver": video.current_video_driver(),
@@ -398,7 +405,7 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
                             ev.emit("favorite", json!({ "on": favorite }));
                         }
                         // Shown, or kept up a while longer after the heart.
-                        bar_until = Some(Instant::now() + Duration::from_secs_f64(args.bar_seconds));
+                        bar_until = Some(Instant::now() + Duration::from_secs_f64(args.bar_seconds + FADE_SECONDS));
                     }
                 }
             }
@@ -444,6 +451,7 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
             ev.emit(if paused { "paused" } else { "resumed" }, json!({ "focused": focused, "shown": shown, "multi_display": multi_display }));
             next_frame = Instant::now();
             last_frame_at = None;
+            timings.restart();
         }
 
         // ---- screen awake only while rendering on AC power
@@ -493,20 +501,27 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
 
         // ---- render
         let work_start = Instant::now();
+        // Only projectM's own frame is timed, as in the cost profiles.
         match &target {
             Some(t) => {
+                timings.begin(&gl);
                 pm.render_frame_to(t.fbo.0.get());
+                timings.end(&gl);
                 t.blit_to_screen(&gl, (drawable.0 as i32, drawable.1 as i32));
             }
             None => {
                 unsafe { gl.bind_framebuffer(glow::FRAMEBUFFER, None) };
+                timings.begin(&gl);
                 pm.render_frame();
+                timings.end(&gl);
             }
         }
+        let live = timings.shown();
         if let Some(until) = bar_until {
             let left = until.saturating_duration_since(Instant::now()).as_secs_f32();
             if left > 0.0 {
-                if let Err(e) = overlay.draw(&gl, &layout, (left / 0.3).min(1.0)) {
+                overlay.set_stats(timing::format(&live));
+                if let Err(e) = overlay.draw(&gl, &layout, (left / FADE_SECONDS as f32).min(1.0)) {
                     ev.emit("error", json!({ "message": format!("controls: {e}") }));
                     bar_until = None;
                 }
@@ -522,6 +537,7 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
         }
         last_frame_at = Some(swapped);
         stat_frames += 1;
+        timings.frame_shown();
 
         if first_frame {
             first_frame = false;
@@ -561,6 +577,8 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
                 "fps": ((stat_frames as f64 / elapsed) * 10.0).round() / 10.0,
                 "frame_interval_ms_p95": (percentile(std::mem::take(&mut intervals), 0.95) * 10.0).round() / 10.0,
                 "work_ms_p95": (percentile(std::mem::take(&mut work_ms), 0.95) * 10.0).round() / 10.0,
+                "cpu_ms": live.cpu_ms.map(|v| (v * 10.0).round() / 10.0),
+                "gpu_ms": live.gpu_ms.map(|v| (v * 10.0).round() / 10.0),
                 "audio_samples_per_s": ((audio_n / 2) as f64 / elapsed).round(),
                 "audio_rms": (rms * 10000.0).round() / 10000.0,
                 "switch_requests": switch_requests,
@@ -576,6 +594,7 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
 
     let _ = inhibitor.set(false);
     drop(pm);
+    timings.delete(&gl);
     if let Some(t) = target.take() {
         t.delete(&gl);
     }
