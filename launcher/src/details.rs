@@ -37,12 +37,14 @@ pub struct Card {
 /// How hard the preset works the tablet, from its profile at the chosen frame rate.
 ///
 /// The meter shows the busier of CPU and GPU as a share of the time each frame has, from 0 to
-/// 200%. Up to 100% is Light, up to 150% Moderate, beyond that Heavy, as with the cost filter.
+/// 200%. The title is the performance filter's level for `cost`: roughly, up to 100% is Light (if
+/// the GPU also stays under 60%), up to 150% Moderate, up to 300% Heavy, beyond that Extreme.
 pub fn load_card(cost: Option<Cost>, est_fps: Option<f64>, cpu_ms: Option<f64>, gpu_ms: Option<f64>, fps: u32) -> Card {
     let title = match cost {
         Some(Cost::Light) => "Light",
         Some(Cost::Medium) => "Moderate",
         Some(Cost::Heavy) => "Heavy",
+        Some(Cost::Extreme) => "Extreme",
         None => "Unknown",
     };
     let budget = 1000.0 / f64::from(fps.max(1));
@@ -407,8 +409,9 @@ mod tests {
         assert!((card.fill - 30.0 / 52.0 / 2.0).abs() < 1e-9);
         assert_eq!(load_card(Some(Cost::Medium), Some(25.0), None, None, 30).title, "Moderate");
         // Far too heavy still only fills the meter.
-        assert_eq!(load_card(Some(Cost::Heavy), Some(5.0), None, Some(90.0), 30).fill, 1.0);
-        assert_eq!(load_card(Some(Cost::Heavy), Some(5.0), None, Some(90.0), 30).note, "GPU 270%");
+        assert_eq!(load_card(Some(Cost::Extreme), Some(5.0), None, Some(90.0), 30).fill, 1.0);
+        assert_eq!(load_card(Some(Cost::Extreme), Some(5.0), None, Some(90.0), 30).note, "GPU 270%");
+        assert_eq!(load_card(Some(Cost::Extreme), Some(5.0), None, None, 30).title, "Extreme");
     }
 
     #[test]

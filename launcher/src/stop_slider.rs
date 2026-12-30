@@ -1,6 +1,5 @@
-//! A slider with two handles that picks a range of named stops, e.g. Light to Medium. The handles
-//! snap to the stops and may meet but not pass each other. Dragging or tapping moves the nearer
-//! handle.
+//! A slider that picks one of its named stops, e.g. Medium. The handle snaps to the stops; tapping
+//! or dragging moves it.
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -8,17 +7,17 @@ use gtk::subclass::prelude::*;
 use std::rc::Rc;
 
 glib::wrapper! {
-    pub struct RangeSlider(ObjectSubclass<imp::RangeSlider>)
+    pub struct StopSlider(ObjectSubclass<imp::StopSlider>)
         @extends gtk::Widget,
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
 
-impl RangeSlider {
-    /// Starts with the whole range selected.
+impl StopSlider {
+    /// Starts on the first stop.
     pub fn new(stops: &[&str]) -> Self {
-        assert!(stops.len() >= 2, "a range needs two stops");
+        assert!(stops.len() >= 2, "a slider needs two stops");
         let this: Self = glib::Object::new();
-        this.add_css_class("range");
+        this.add_css_class("stops");
         let imp = this.imp();
         let part = |class: &str| {
             let part = gtk::Box::builder().css_classes([class]).can_target(false).build();
@@ -27,7 +26,6 @@ impl RangeSlider {
         };
         imp.rail.replace(Some(part("rail")));
         imp.detents.replace(stops.iter().map(|_| part("detent")).collect());
-        imp.fill.replace(Some(part("fill")));
         let labels = stops
             .iter()
             .map(|stop| {
@@ -37,37 +35,25 @@ impl RangeSlider {
             })
             .collect();
         imp.labels.replace(labels);
-        imp.handles.replace(
-            [(); 2]
-                .map(|_| {
-                    let handle = part("handle");
-                    let center = gtk::Box::builder().css_classes(["center"]).halign(gtk::Align::Center).valign(gtk::Align::Center).hexpand(true).build();
-                    handle.append(&center);
-                    handle
-                })
-                .into(),
-        );
-        imp.range.set((0, stops.len() - 1));
+        let handle = part("handle");
+        let center = gtk::Box::builder().css_classes(["center"]).halign(gtk::Align::Center).valign(gtk::Align::Center).hexpand(true).build();
+        handle.append(&center);
+        imp.handle.replace(Some(handle));
         this.connect_gestures();
         this
     }
 
-    /// The selected stops, first and last, by index.
-    pub fn range(&self) -> (usize, usize) {
-        self.imp().range.get()
+    /// The chosen stop, by index.
+    pub fn selected(&self) -> usize {
+        self.imp().selected.get()
     }
 
-    pub fn set_range(&self, (low, high): (usize, usize)) {
-        let last = self.imp().labels.borrow().len() - 1;
-        let range = (low.min(last), high.min(last).max(low.min(last)));
-        if self.imp().range.replace(range) != range {
+    pub fn set_selected(&self, stop: usize) {
+        let stop = stop.min(self.imp().labels.borrow().len() - 1);
+        if self.imp().selected.replace(stop) != stop {
             self.queue_allocate();
             self.changed();
         }
-    }
-
-    pub fn is_all(&self) -> bool {
-        self.range() == (0, self.imp().labels.borrow().len() - 1)
     }
 
     pub fn connect_changed(&self, f: impl Fn(&Self) + 'static) {
@@ -98,41 +84,21 @@ impl RangeSlider {
 
     fn connect_gestures(&self) {
         let drag = gtk::GestureDrag::new();
-        // Which handle is moving: 0 the low one, 1 the high one.
-        let moving = Rc::new(std::cell::Cell::new(0));
         drag.connect_drag_begin(glib::clone!(
             #[weak(rename_to = this)]
             self,
-            #[strong]
-            moving,
-            move |_, x, _| {
-                let stop = this.nearest_stop(x);
-                let (low, high) = this.range();
-                // When they meet, the side tapped on says which one moves.
-                moving.set(match stop.cmp(&low) {
-                    std::cmp::Ordering::Less => 0,
-                    _ if stop > high => 1,
-                    _ if stop.abs_diff(low) < stop.abs_diff(high) => 0,
-                    _ if stop.abs_diff(low) > stop.abs_diff(high) => 1,
-                    _ => usize::from(x > this.stop_positions()[low]),
-                });
-                this.move_handle(moving.get(), stop);
-            }
+            move |_, x, _| this.set_selected(this.nearest_stop(x))
         ));
         drag.connect_drag_update(glib::clone!(
             #[weak(rename_to = this)]
             self,
             move |drag, dx, _| {
-                let Some((x, _)) = drag.start_point() else { return };
-                this.move_handle(moving.get(), this.nearest_stop(x + dx));
+                if let Some((x, _)) = drag.start_point() {
+                    this.set_selected(this.nearest_stop(x + dx));
+                }
             }
         ));
         self.add_controller(drag);
-    }
-
-    fn move_handle(&self, handle: usize, stop: usize) {
-        let (low, high) = self.range();
-        self.set_range(if handle == 0 { (stop.min(high), high) } else { (low, stop.max(low)) });
     }
 }
 
@@ -142,30 +108,29 @@ mod imp {
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
-    /// Space between the handles and the stop names.
+    /// Space between the handle and the stop names.
     const LABEL_GAP: i32 = 4;
 
-    type Handler = Rc<dyn Fn(&super::RangeSlider)>;
+    type Handler = Rc<dyn Fn(&super::StopSlider)>;
 
     #[derive(Default)]
-    pub struct RangeSlider {
+    pub struct StopSlider {
         pub rail: RefCell<Option<gtk::Box>>,
-        pub fill: RefCell<Option<gtk::Box>>,
         pub detents: RefCell<Vec<gtk::Box>>,
         pub labels: RefCell<Vec<gtk::Label>>,
-        pub handles: RefCell<Vec<gtk::Box>>,
-        pub range: Cell<(usize, usize)>,
+        pub handle: RefCell<Option<gtk::Box>>,
+        pub selected: Cell<usize>,
         pub changed: RefCell<Vec<Handler>>,
     }
 
     #[glib::object_subclass]
-    impl ObjectSubclass for RangeSlider {
-        const NAME: &'static str = "ProjectmRangeSlider";
-        type Type = super::RangeSlider;
+    impl ObjectSubclass for StopSlider {
+        const NAME: &'static str = "ProjectmStopSlider";
+        type Type = super::StopSlider;
         type ParentType = gtk::Widget;
     }
 
-    impl ObjectImpl for RangeSlider {
+    impl ObjectImpl for StopSlider {
         fn dispose(&self) {
             while let Some(child) = self.obj().first_child() {
                 child.unparent();
@@ -173,8 +138,8 @@ mod imp {
         }
     }
 
-    pub fn handle_size(slider: &super::RangeSlider) -> (i32, i32) {
-        slider.imp().handles.borrow().first().map_or((24, 24), |h| natural(h))
+    pub fn handle_size(slider: &super::StopSlider) -> (i32, i32) {
+        slider.imp().handle.borrow().as_ref().map_or((24, 24), natural)
     }
 
     fn natural(widget: &impl IsA<gtk::Widget>) -> (i32, i32) {
@@ -187,13 +152,13 @@ mod imp {
         widget.allocate(width.max(0), height.max(0), -1, Some(at));
     }
 
-    impl RangeSlider {
+    impl StopSlider {
         fn label_height(&self) -> i32 {
             self.labels.borrow().iter().map(|l| natural(l).1).max().unwrap_or(0)
         }
     }
 
-    impl WidgetImpl for RangeSlider {
+    impl WidgetImpl for StopSlider {
         fn measure(&self, orientation: gtk::Orientation, _for_size: i32) -> (i32, i32, i32, i32) {
             let handle = handle_size(&self.obj());
             if orientation == gtk::Orientation::Horizontal {
@@ -213,19 +178,13 @@ mod imp {
 
             if let Some(rail) = self.rail.borrow().as_ref() {
                 let (_, h) = natural(rail);
-                // A little past the first and last stops, so the handles sit on it.
+                // A little past the first and last stops, so the handle sits on it.
                 let reach = f64::from(handle.0) / 3.0;
                 place(rail, first - reach, middle - f64::from(h) / 2.0, (last - first + 2.0 * reach).round() as i32, h);
             }
             for (detent, x) in self.detents.borrow().iter().zip(&positions) {
                 let (w, h) = natural(detent);
                 place(detent, x - f64::from(w) / 2.0, middle - f64::from(h) / 2.0, w, h);
-            }
-            let (low, high) = self.range.get();
-            if let Some(fill) = self.fill.borrow().as_ref() {
-                let (_, h) = natural(fill);
-                let (from, to) = (positions[low], positions[high]);
-                place(fill, from, middle - f64::from(h) / 2.0, (to - from).round() as i32, h);
             }
             let labels = self.labels.borrow();
             let count = labels.len();
@@ -239,8 +198,9 @@ mod imp {
                 };
                 place(label, left, f64::from(handle.1 + LABEL_GAP), w, h);
             }
-            for (handle_widget, stop) in self.handles.borrow().iter().zip([low, high]) {
-                place(handle_widget, positions[stop] - f64::from(handle.0) / 2.0, 0.0, handle.0, handle.1);
+            if let Some(handle_widget) = self.handle.borrow().as_ref() {
+                let x = positions[self.selected.get()];
+                place(handle_widget, x - f64::from(handle.0) / 2.0, 0.0, handle.0, handle.1);
             }
         }
     }

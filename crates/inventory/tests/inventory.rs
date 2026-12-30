@@ -104,6 +104,29 @@ fn scan_finds_presets_in_any_case_and_names_them() {
 }
 
 #[test]
+fn records_which_presets_use_shaders() {
+    let mut f = Fixture::new(&[]);
+    f.write("basic.milk", "[preset00]\nzoom=1.01\n");
+    f.write("shaded.milk", "[preset00]\nwarp_1=`shader_body\n");
+    f.rescan();
+    let shaders = |f: &Fixture| -> Vec<Option<bool>> { f.inventory.presets().unwrap().iter().map(|p| p.shaders).collect() };
+    assert_eq!(shaders(&f), [Some(false), Some(true)]);
+
+    // An edit that adds shaders is noticed.
+    f.write("basic.milk", "[preset00]\ncomp_1=`shader_body\n");
+    f.rescan();
+    assert_eq!(shaders(&f), [Some(true), Some(true)]);
+
+    // An inventory from before this was recorded gets it filled in.
+    let db = rusqlite::Connection::open(f.dir.path().join("data/inventory.db")).unwrap();
+    db.execute("UPDATE presets SET shaders = NULL", []).unwrap();
+    f.write("basic.milk", "[preset00]\nzoom=1.01\n");
+    assert_eq!(shaders(&f), [None, None]);
+    f.inventory.fill_in_shaders(&f.dir.path().join("presets")).unwrap();
+    assert_eq!(shaders(&f), [Some(false), Some(true)]);
+}
+
+#[test]
 fn removed_presets_come_back_as_they_were() {
     let mut f = Fixture::new(&["c/a.milk", "c/b.milk"]);
     let job = f.complete_next();
@@ -344,9 +367,18 @@ fn each_microphone_keeps_its_gain() {
 
 #[test]
 fn cost_cutoffs() {
-    let costs = [30.0, 29.99, 20.0, 19.99].map(|fps| Cost::new(fps, 30));
-    assert_eq!(costs, [Cost::Light, Cost::Medium, Cost::Medium, Cost::Heavy]);
-    assert_eq!(Cost::new(30.0, 60), Cost::Heavy);
+    let costs = [30.0, 29.99, 20.0, 19.99, 10.0, 9.99].map(|fps| Cost::new(fps, Some(10.0), 30));
+    assert_eq!(costs, [Cost::Light, Cost::Medium, Cost::Medium, Cost::Heavy, Cost::Heavy, Cost::Extreme]);
+    assert_eq!(Cost::new(30.0, Some(10.0), 60), Cost::Heavy);
+    assert_eq!(Cost::new(15.0, Some(10.0), 60), Cost::Extreme);
+    // Light also needs the GPU under 60% of each frame's time: 20 ms at 30 fps, 10 ms at 60.
+    assert_eq!(Cost::new(45.0, Some(19.9), 30), Cost::Light);
+    assert_eq!(Cost::new(45.0, Some(20.0), 30), Cost::Medium);
+    assert_eq!(Cost::new(45.0, None, 30), Cost::Medium);
+    assert_eq!(Cost::new(70.0, Some(9.9), 60), Cost::Light);
+    assert_eq!(Cost::new(70.0, Some(10.0), 60), Cost::Medium);
+    // The GPU only matters for Light.
+    assert_eq!(Cost::new(15.0, Some(60.0), 30), Cost::Heavy);
 }
 
 #[test]

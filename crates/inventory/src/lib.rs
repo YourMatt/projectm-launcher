@@ -15,7 +15,7 @@
 mod scan;
 mod types;
 
-pub use scan::{Count, FoundPreset, Scan, count, hash_file, scan};
+pub use scan::{Count, FoundPreset, Scan, count, hash_file, scan, uses_shaders};
 pub use types::*;
 
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, named_params, params};
@@ -25,7 +25,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{fmt, fs, io};
 
 /// Schema changes, oldest first. Never edit one that has shipped; add another.
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_initial.sql")];
+const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_initial.sql"), include_str!("../migrations/002_shaders.sql")];
 
 #[derive(Debug)]
 pub enum Error {
@@ -106,7 +106,7 @@ const STEPS: &str = "
 
 const PRESET_COLUMNS: &str = "
     SELECT p.id, p.path, p.name, p.collection, p.content_hash, p.active, p.favorite, p.user_rating,
-           p.last_launched_at,
+           p.last_launched_at, p.shaders,
            v.preset_id AS v_id, v.broken AS v_broken, v.errors AS v_errors, v.clip, v.thumb,
            v.width AS v_width, v.height AS v_height, v.brightness_avg, v.brightness_max, v.rendered_at,
            v.color_change, v.motion, v.flashes_per_s, v.intensity,
@@ -221,31 +221,31 @@ impl Inventory {
         let mut changes = ScanChanges::default();
         let tx = self.write()?;
         {
-            let mut known: HashMap<String, (i64, String, bool)> = tx
-                .prepare("SELECT path, id, content_hash, active FROM presets")?
-                .query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?
+            let mut known: HashMap<String, (i64, String, bool, Option<bool>)> = tx
+                .prepare("SELECT path, id, content_hash, active, shaders FROM presets")?
+                .query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))))?
                 .collect::<rusqlite::Result<_>>()?;
             let mut insert = tx.prepare(
-                "INSERT INTO presets (path, name, collection, content_hash, added_at) VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO presets (path, name, collection, content_hash, shaders, added_at) VALUES (?, ?, ?, ?, ?, ?)",
             )?;
-            let mut update = tx.prepare("UPDATE presets SET content_hash = ?, active = 1 WHERE id = ?")?;
+            let mut update = tx.prepare("UPDATE presets SET content_hash = ?, shaders = ?, active = 1 WHERE id = ?")?;
             for found in &scan.presets {
-                let Some((id, hash, active)) = known.remove(&found.path) else {
+                let Some((id, hash, active, shaders)) = known.remove(&found.path) else {
                     let name = Path::new(&found.path).file_stem().unwrap_or_default().to_string_lossy();
                     let collection = found.path.split_once('/').map_or("", |(top, _)| top);
-                    insert.execute(params![found.path, name, collection, found.content_hash, now])?;
+                    insert.execute(params![found.path, name, collection, found.content_hash, found.shaders, now])?;
                     changes.added += 1;
                     continue;
                 };
                 let changed = hash != found.content_hash;
-                if changed || !active {
-                    update.execute(params![found.content_hash, id])?;
+                if changed || !active || shaders != Some(found.shaders) {
+                    update.execute(params![found.content_hash, found.shaders, id])?;
                     changes.changed += usize::from(changed);
                     changes.reactivated += usize::from(!active);
                 }
             }
             let mut deactivate = tx.prepare("UPDATE presets SET active = 0 WHERE id = ?")?;
-            for (id, _, active) in known.into_values() {
+            for (id, _, active, _) in known.into_values() {
                 if active {
                     deactivate.execute([id])?;
                     changes.deactivated += 1;
@@ -254,6 +254,31 @@ impl Inventory {
         }
         tx.commit()?;
         Ok(changes)
+    }
+
+    /// Reads whether presets use shaders where the database doesn't know yet, as for presets
+    /// scanned before it was recorded. Files that can't be read are left for later.
+    pub fn fill_in_shaders(&mut self, folder: &Path) -> Result<()> {
+        let unknown: Vec<(i64, String)> = self
+            .db
+            .prepare("SELECT id, path FROM presets WHERE active AND shaders IS NULL")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        if unknown.is_empty() {
+            return Ok(());
+        }
+        let found: Vec<(i64, bool)> = unknown
+            .into_iter()
+            .filter_map(|(id, path)| fs::read(folder.join(path)).ok().map(|c| (id, scan::uses_shaders(&c))))
+            .collect();
+        let tx = self.write()?;
+        {
+            let mut update = tx.prepare("UPDATE presets SET shaders = ? WHERE id = ?")?;
+            for (id, shaders) in found {
+                update.execute(params![shaders, id])?;
+            }
+        }
+        Ok(tx.commit()?)
     }
 
     // ---- Inventory runs ----
@@ -713,6 +738,7 @@ fn read_preset(r: &Row<'_>, previews_dir: &Path) -> rusqlite::Result<Preset> {
         favorite: r.get("favorite")?,
         user_rating: r.get("user_rating")?,
         last_launched_at: r.get("last_launched_at")?,
+        shaders: r.get("shaders")?,
         preview,
         profile,
     })

@@ -9,8 +9,8 @@ use crate::details::{self, Details, Facts};
 use crate::estimate::thousands;
 use crate::film::{Decoder, FRAME_TIME};
 use crate::player::{self, Screen};
-use crate::range::RangeSlider;
 use crate::scroller::scroller;
+use crate::stop_slider::StopSlider;
 use crate::storage::data_dir;
 use crate::tile_grid::TileGrid;
 use crate::widgets::{app_title, column, divider, icon, label, text};
@@ -36,8 +36,11 @@ const LANDSCAPE_COLUMNS: (usize, usize, usize) = (4, 16, 6);
 const NAME_MIN_WIDTH: f64 = 150.0;
 /// Most presets the Recents list shows.
 const RECENTS: usize = 50;
-const COSTS: [&str; 3] = ["Light", "Medium", "Heavy"];
-const INTENSITIES: [&str; 5] = ["1 Mellow", "2", "3", "4", "5 Intense"];
+/// The performance slider's stops: Any, then each [`Cost`] in order.
+const LEVELS: [&str; 5] = ["Any", "Light", "Medium", "Heavy", "Extreme"];
+/// The intensity slider's stops: Any, then intensities 1 to 5.
+const INTENSITIES: [&str; 6] = ["Any", "1 Mellow", "2", "3", "4", "5 Intense"];
+const COSTS: [Cost; 4] = [Cost::Light, Cost::Medium, Cost::Heavy, Cost::Extreme];
 /// Typing is searched once it pauses for this long.
 const SEARCH_DELAY: Duration = Duration::from_millis(250);
 
@@ -147,16 +150,16 @@ enum List {
 struct Filters {
     /// Favorites or Recents instead of the filters below. The search still applies.
     list: Option<List>,
-    /// First and last of [`COSTS`].
-    cost: (usize, usize),
-    /// First and last of [`INTENSITIES`].
-    intensity: (usize, usize),
+    /// `None` for any.
+    performance: Option<Cost>,
+    /// 1 to 5, or `None` for any.
+    intensity: Option<u8>,
     no_flashing: bool,
 }
 
 impl Default for Filters {
     fn default() -> Self {
-        Self { list: None, cost: (0, COSTS.len() - 1), intensity: (0, INTENSITIES.len() - 1), no_flashing: false }
+        Self { list: None, performance: None, intensity: None, no_flashing: false }
     }
 }
 
@@ -177,10 +180,9 @@ impl Filters {
     }
 
     fn admits(&self, item: &Item) -> bool {
-        let all_costs = self.cost == Self::default().cost;
-        let cost = all_costs || item.cost.is_some_and(|c| (self.cost.0..=self.cost.1).contains(&(c as usize)));
-        let intensity = (self.intensity.0..=self.intensity.1).contains(&usize::from(item.intensity - 1));
-        cost && intensity && !(self.no_flashing && item.flashing)
+        let performance = self.performance.is_none_or(|cost| item.cost == Some(cost));
+        let intensity = self.intensity.is_none_or(|level| item.intensity == level);
+        performance && intensity && !(self.no_flashing && item.flashing)
     }
 }
 
@@ -200,14 +202,27 @@ fn shuffle<T>(items: &mut [T], seed: u64) {
     }
 }
 
-/// What a range slider's selection reads as.
-fn describe_range(stops: &[&str], (low, high): (usize, usize)) -> String {
-    let name = |i: usize| stops[i].split_whitespace().next().unwrap_or_default().to_owned();
-    match (low, high) {
-        (0, h) if h == stops.len() - 1 => "All".into(),
-        (l, h) if l == h => name(l),
-        (l, h) => format!("{} – {}", name(l), name(h)),
-    }
+/// What a level slider's choice reads as.
+fn describe_stop<'a>(stops: &[&'a str], stop: usize) -> &'a str {
+    stops[stop].split_whitespace().next().unwrap_or_default()
+}
+
+/// The performance slider's stop for a filter, and back.
+fn performance_stop(cost: Option<Cost>) -> usize {
+    cost.and_then(|cost| COSTS.iter().position(|c| *c == cost)).map_or(0, |i| i + 1)
+}
+
+fn performance_at(stop: usize) -> Option<Cost> {
+    stop.checked_sub(1).and_then(|i| COSTS.get(i).copied())
+}
+
+/// The intensity slider's stop for a filter, and back.
+fn intensity_stop(level: Option<u8>) -> usize {
+    level.map_or(0, usize::from)
+}
+
+fn intensity_at(stop: usize) -> Option<u8> {
+    (stop > 0).then(|| stop as u8)
 }
 
 // ---- Thumbnails ----
@@ -473,6 +488,8 @@ struct Browser {
     system: gtk::ToggleButton,
     microphone: gtk::ToggleButton,
     content: gtk::Box,
+    /// Below the results of Favorites or Recents, back to the filters.
+    exit_list: gtk::Button,
     scrolled: gtk::ScrolledWindow,
     area: gtk::Widget,
     grid: TileGrid,
@@ -493,9 +510,9 @@ struct Browser {
     recents: gtk::ToggleButton,
     /// The filters that Favorites and Recents set aside.
     filter_controls: gtk::Box,
-    cost: RangeSlider,
-    cost_readout: gtk::Label,
-    intensity: RangeSlider,
+    performance: StopSlider,
+    performance_readout: gtk::Label,
+    intensity: StopSlider,
     intensity_readout: gtk::Label,
     no_flashing: gtk::Switch,
     apply: gtk::Button,
@@ -571,6 +588,7 @@ impl Browser {
             area,
             grid: TileGrid::default(),
             more: button("Load more", &["load-more"]),
+            exit_list: button("", &["load-more"]),
             empty: text("Loading presets…", "empty"),
             total: label("", "result-total"),
             noun: label("", "result-noun"),
@@ -615,10 +633,10 @@ impl Browser {
             favorites: quick(icon!("heart", 21), "Favorites"),
             recents: quick(icon!("clock", 21), "Recents"),
             filter_controls: column(18, "filter-controls"),
-            cost: RangeSlider::new(&COSTS),
-            cost_readout: label("All", "readout"),
-            intensity: RangeSlider::new(&INTENSITIES),
-            intensity_readout: label("All", "readout"),
+            performance: StopSlider::new(&LEVELS),
+            performance_readout: label("Any", "readout"),
+            intensity: StopSlider::new(&INTENSITIES),
+            intensity_readout: label("Any", "readout"),
             no_flashing: gtk::Switch::builder().valign(gtk::Align::Center).focus_on_click(false).build(),
             apply: button("Apply", &["raised", "accent", "apply"]),
         });
@@ -670,6 +688,9 @@ impl Browser {
         self.content.append(&self.grid);
         self.content.append(&self.more);
         self.content.append(&self.empty);
+        self.exit_list.set_halign(gtk::Align::Center);
+        self.exit_list.set_visible(false);
+        self.content.append(&self.exit_list);
 
         let count = gtk::Box::builder().spacing(7).valign(gtk::Align::Center).build();
         self.total.set_valign(gtk::Align::Baseline);
@@ -749,8 +770,8 @@ impl Browser {
         popup.append(&lists);
         popup.append(&divider());
 
-        let cost = section("Performance", Some(&self.cost_readout));
-        cost.append(&self.cost);
+        let performance = section("Performance", Some(&self.performance_readout));
+        performance.append(&self.performance);
         let intensity = section("Intensity", Some(&self.intensity_readout));
         intensity.append(&self.intensity);
         let flashing = gtk::Box::builder().spacing(11).build();
@@ -760,7 +781,7 @@ impl Browser {
         words.append(&text("Hides presets with a flashing warning", "filters-note"));
         flashing.append(&words);
         flashing.append(&self.no_flashing);
-        self.filter_controls.append(&cost);
+        self.filter_controls.append(&performance);
         self.filter_controls.append(&intensity);
         self.filter_controls.append(&divider());
         self.filter_controls.append(&flashing);
@@ -843,15 +864,15 @@ impl Browser {
                 }
             ));
         }
-        self.cost.connect_changed(glib::clone!(
+        self.performance.connect_changed(glib::clone!(
             #[weak(rename_to = this)]
             self,
-            move |slider| this.cost_readout.set_label(&describe_range(&COSTS, slider.range()))
+            move |slider| this.performance_readout.set_label(describe_stop(&LEVELS, slider.selected()))
         ));
         self.intensity.connect_changed(glib::clone!(
             #[weak(rename_to = this)]
             self,
-            move |slider| this.intensity_readout.set_label(&describe_range(&INTENSITIES, slider.range()))
+            move |slider| this.intensity_readout.set_label(describe_stop(&INTENSITIES, slider.selected()))
         ));
         self.apply.connect_clicked(glib::clone!(
             #[weak(rename_to = this)]
@@ -859,6 +880,11 @@ impl Browser {
             move |_| this.apply_filters()
         ));
 
+        self.exit_list.connect_clicked(glib::clone!(
+            #[weak(rename_to = this)]
+            self,
+            move |_| this.choose_list(None)
+        ));
         self.more.connect_clicked(glib::clone!(
             #[weak(rename_to = this)]
             self,
@@ -1061,6 +1087,15 @@ impl Browser {
         };
         self.empty.set_label(message);
         self.empty.set_visible(count == 0);
+        let exit = match self.filters.get().list {
+            Some(List::Favorites) => Some("Exit favorites list"),
+            Some(List::Recents) => Some("Exit recents list"),
+            None => None,
+        };
+        if let Some(exit) = exit {
+            self.exit_list.set_label(exit);
+        }
+        self.exit_list.set_visible(exit.is_some() && self.items.borrow().is_some());
     }
 
     fn connect_tile(self: &Rc<Self>, tile: &Rc<Tile>) {
@@ -1492,8 +1527,8 @@ impl Browser {
         self.syncing.set(true);
         self.favorites.set_active(filters.list == Some(List::Favorites));
         self.recents.set_active(filters.list == Some(List::Recents));
-        self.cost.set_range(filters.cost);
-        self.intensity.set_range(filters.intensity);
+        self.performance.set_selected(performance_stop(filters.performance));
+        self.intensity.set_selected(intensity_stop(filters.intensity));
         self.no_flashing.set_active(filters.no_flashing);
         self.filter_controls.set_sensitive(filters.list.is_none());
         self.syncing.set(false);
@@ -1511,8 +1546,8 @@ impl Browser {
     fn apply_filters(&self) {
         let filters = Filters {
             list: self.filters.get().list,
-            cost: self.cost.range(),
-            intensity: self.intensity.range(),
+            performance: performance_at(self.performance.selected()),
+            intensity: intensity_at(self.intensity.selected()),
             no_flashing: self.no_flashing.is_active(),
         };
         self.close_popup();
@@ -1563,30 +1598,41 @@ mod tests {
             item("Calm Lake", Some(Cost::Light), 1, false, true, Some(30)),
             item("Fire Storm", Some(Cost::Heavy), 5, true, false, Some(10)),
             item("Lake Fire", Some(Cost::Medium), 3, false, true, None),
+            item("Old Spiral", Some(Cost::Extreme), 4, false, false, None),
             item("Unmeasured", None, 2, false, false, Some(20)),
         ]
     }
 
     #[test]
     fn filters_default_to_everything() {
-        assert_eq!(names(&Filters::default().select(&sample())).len(), 4);
+        assert_eq!(names(&Filters::default().select(&sample())).len(), 5);
     }
 
     #[test]
-    fn ranges_and_flashing() {
+    fn levels_and_flashing() {
         let items = sample();
-        let light_to_medium = Filters { cost: (0, 1), ..Filters::default() };
-        assert_eq!(names(&light_to_medium.select(&items)), ["Calm Lake", "Lake Fire"]);
-        let intense = Filters { intensity: (3, 4), ..Filters::default() };
-        assert_eq!(names(&intense.select(&items)), ["Fire Storm"]);
+        let level = |name: &str| {
+            let stop = LEVELS.iter().position(|l| *l == name).unwrap();
+            Filters { performance: performance_at(stop), ..Filters::default() }
+        };
+        assert_eq!(level("Any").select(&items).len(), 5);
+        assert_eq!(names(&level("Light").select(&items)), ["Calm Lake"]);
+        assert_eq!(names(&level("Medium").select(&items)), ["Lake Fire"]);
+        assert_eq!(names(&level("Heavy").select(&items)), ["Fire Storm"]);
+        assert_eq!(names(&level("Extreme").select(&items)), ["Old Spiral"]);
+        let intensity = |stop: usize| Filters { intensity: intensity_at(stop), ..Filters::default() };
+        assert_eq!(intensity(0).select(&items).len(), 5);
+        assert_eq!(names(&intensity(5).select(&items)), ["Fire Storm"]);
+        // Only that level, not the ones around it.
+        assert_eq!(names(&intensity(3).select(&items)), ["Lake Fire"]);
         let calm = Filters { no_flashing: true, ..Filters::default() };
-        assert_eq!(names(&calm.select(&items)), ["Calm Lake", "Lake Fire", "Unmeasured"]);
+        assert_eq!(names(&calm.select(&items)), ["Calm Lake", "Lake Fire", "Old Spiral", "Unmeasured"]);
     }
 
     #[test]
     fn lists_set_the_filters_aside() {
         let items = sample();
-        let favorites = Filters { list: Some(List::Favorites), cost: (2, 2), ..Filters::default() };
+        let favorites = Filters { list: Some(List::Favorites), performance: Some(Cost::Heavy), ..Filters::default() };
         assert_eq!(names(&favorites.select(&items)), ["Calm Lake", "Lake Fire"]);
         let recents = Filters { list: Some(List::Recents), no_flashing: true, ..Filters::default() };
         assert_eq!(names(&recents.select(&items)), ["Calm Lake", "Unmeasured", "Fire Storm"]);
@@ -1601,7 +1647,7 @@ mod tests {
         };
         assert_eq!(found("fire LAKE"), ["Lake Fire"]);
         assert_eq!(found("  lake "), ["Calm Lake", "Lake Fire"]);
-        assert_eq!(found("folder"), ["Calm Lake", "Fire Storm", "Lake Fire", "Unmeasured"]);
+        assert_eq!(found("folder"), ["Calm Lake", "Fire Storm", "Lake Fire", "Old Spiral", "Unmeasured"]);
         assert!(found("ocean").is_empty());
     }
 
@@ -1615,9 +1661,23 @@ mod tests {
     }
 
     #[test]
-    fn range_readouts() {
-        assert_eq!(describe_range(&COSTS, (0, 2)), "All");
-        assert_eq!(describe_range(&COSTS, (1, 1)), "Medium");
-        assert_eq!(describe_range(&INTENSITIES, (0, 2)), "1 – 3");
+    fn stop_readouts() {
+        assert_eq!(describe_stop(&LEVELS, 0), "Any");
+        assert_eq!(describe_stop(&LEVELS, 2), "Medium");
+        assert_eq!(describe_stop(&INTENSITIES, 1), "1");
+        assert_eq!(describe_stop(&INTENSITIES, 5), "5");
+    }
+
+    #[test]
+    fn stops_and_filters_match() {
+        for stop in 0..LEVELS.len() {
+            assert_eq!(performance_stop(performance_at(stop)), stop);
+        }
+        for stop in 0..INTENSITIES.len() {
+            assert_eq!(intensity_stop(intensity_at(stop)), stop);
+        }
+        assert_eq!(performance_at(0), None);
+        assert_eq!(performance_at(1), Some(Cost::Light));
+        assert_eq!(intensity_at(2), Some(2));
     }
 }

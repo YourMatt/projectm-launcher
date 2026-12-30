@@ -53,8 +53,9 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
     - Displays options for:
       - Show favorites. Tap button to apply. No other filters will apply besides keyword search.
       - Show recents. Tap button to apply. No other filters will apply besides keyword search.
-      - Performance range. Defaults to all.
-      - Intensity range. Defaults to all.
+      - Performance level: Any, Light, Medium, Heavy or Extreme, chosen on a slider. Defaults to Any. The levels are the cost tag (F5) at the chosen frame rate.
+      - Intensity level: Any, or one of 1 to 5, chosen on a slider. Defaults to Any.
+      - Each slider always has one stop chosen, shown by its handle and named in its readout. Any lets every preset through; the other stops show only presets at exactly that level. Tapping or dragging moves the handle.
       - Toggle to exclude flashy presets.
     - Includes a button to Apply, which applies changes and closes the popup.
   - Result order
@@ -66,6 +67,7 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
   - Preferences button
 - Results
   - Display all results in a grid view. Initial view after loading or changing the search or filters, should include only a maximum of 20 rows of results. If there are more results, include a text link without standard button chrome, centered below the results that states, "Load more". Pressing loads in another set of 20 rows.
+  - When showing Favorites or Recents, a link formatted like "Load more" sits below the results (and below "Load more", or the empty-list message, when shown): "Exit favorites list" or "Exit recents list". Pressing it goes back to the search and filters.
   - Tiles are displayed for each preset, containing:
     - Thumbnail image. Long press shows the animation clip.
     - Preset title. This is cropped to available size, showing ellipses before overflow. At very small sizes where only a few characters would display, the title is omitted entirely.
@@ -82,8 +84,8 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
       - In landscape orientation, the info cards, screen selector and Start preset button are stacked in a fixed-width column to the right of the clip.
       - Split into cards that represent:
         - System load
-          - Title will be "Light", "Moderate", or "Heavy".
-            - The cost tag (F5) at the chosen frame rate: Light, Medium and Heavy, with Medium shown as "Moderate".
+          - Title will be "Light", "Moderate", "Heavy" or "Extreme".
+            - The performance level as in the filter: the cost tag (F5) at the chosen frame rate, with Medium shown as "Moderate".
           - Provides meter from Light to Heavy.
             - The busier of CPU and GPU as a share of the time each frame has at the chosen frame rate, from 0 to 200%.
           - Lists CPU and GPU demand.
@@ -157,7 +159,7 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
 - Measures CPU and GPU time per frame for each preset, at the real display resolution.
 - **Decided 2026-12-16:** profiled in the same pass as the preview, so every preset in the browser has its cost from the start. No UI is needed for cost data that is still being built or not yet available, and the cost filter always covers every rendered preset. This is more than half the inventory time (\~3.5 of 6.4 s per preset).
 - Stores average and 95th-percentile values, plus an estimated maximum frame rate.
-- Derives a **light / medium / heavy** tag from the estimated maximum frame rate and the chosen FPS. **Decided 2026-12-19:** light reaches the chosen FPS, medium reaches at least two thirds of it, heavy is anything slower. At 30 FPS: light 30 and up, medium 20–30, heavy under 20, which splits the 300-preset test 53% / 34% / 12%. **Decided 2026-12-20:** the cutoffs apply to sustained (warm) performance, as after minutes of playing, when the power cap (see Measurements so far) holds the CPU at about 800 MHz. The 201 test presets measured like that split 47% / 38% / 15%. The tag is worked out when shown, not stored, so it follows the FPS setting.
+- Derives a **light / medium / heavy / extreme** tag from the estimated maximum frame rate and the chosen FPS. **Decided 2026-12-19:** light reaches the chosen FPS, medium reaches at least two thirds of it, heavy is anything slower. At 30 FPS: light 30 and up, medium 20–30, heavy under 20, which splits the 300-preset test 53% / 34% / 12%. **Decided 2026-12-29:** heavy is split at a third of the chosen FPS: heavy reaches at least that, extreme is slower (at 30 FPS, heavy 10–20 and extreme under 10). Light also needs the average GPU time under 60% of each frame's time (20 ms at 30 FPS); a preset fast enough for light whose GPU is busier, or whose GPU time wasn't measured, is medium. Medium, heavy and extreme go by frame rate alone. **Decided 2026-12-20:** the cutoffs apply to sustained (warm) performance, as after minutes of playing, when the power cap (see Measurements so far) holds the CPU at about 800 MHz. The 201 test presets measured like that split 47% / 38% / 15%. The tag is worked out when shown, not stored, so it follows the FPS setting.
 
 ### F6 — Intensity ("chaos") score
 
@@ -217,7 +219,7 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
   - Moving the finger before the hold delay cancels the long press, so swiping still scrolls the grid normally.
   - Long press is GTK's usual touch stand-in for right-click. Since it plays previews here, per-preset actions go through the details view, opened by tapping the tile.
 - **Tile tap:** a `GtkGestureClick` on the tile opens the details view. The tile's favorite heart claims its own presses, so tapping it toggles the favorite without opening the details.
-- **Details view:** a modal over the dimmed browser (see Details pane). It never appears as a bottom sheet. The favorite heart and close button are in its title row.
+- **Details view:** a modal over the browser, which is dimmed evenly by 80% black (the filters popup keeps its gradient dim) (see Details pane). It never appears as a bottom sheet. The favorite heart and close button are in its title row.
 - **Favorite toggle:** a heart-shaped `GtkToggleButton`, on each tile and in the details view. Saved to the database as soon as it's tapped; no separate save step. Both stay in step when either one changes.
 - **History data:** the launcher sets the preset's last-launched time in the database on every launch. The **Recents** list is that list sorted newest first, limited to the 50 most recent. Each preset appears once, at its latest launch.
 - **Favorites list:** un-favoriting a preset while the Favorites list is shown removes it from the results.
@@ -472,7 +474,7 @@ The launcher runs the steps itself, so it knows which one is active without extr
 - **Decided 2026-12-17:** previews are 600×400 (3:2) by default, and the size is a user setting. Previously 320×180 (16:9), which didn't match the 3:2 grid cells in the design. Measurements and the estimate are under Preview size.
 - Cache folder keyed by the preset's path relative to the presets folder, plus a hash of its contents. Each record also stores the hash of the preview audio it was rendered with.
 - **Built 2026-12-19:** SQLite database `inventory.db` in the app's data folder (`~/.local/share/projectm-launcher`), through the `projectm-inventory` crate (`crates/inventory`). Tables:
-  - **presets:** path relative to the presets folder (the key), content hash, active/inactive flag, favorite flag, user rating, last launched.
+  - **presets:** path relative to the presets folder (the key), content hash, whether the file has shader code of its own (read at each scan; not used by the launcher at the moment), active/inactive flag, favorite flag, user rating, last launched.
   - **previews:** the latest preview of each preset: the contents, preview audio and size it was rendered from, clip and thumbnail, broken reason, errors, brightness, intensity measures and score.
   - **profiles:** the latest cost profile of each preset: CPU, GPU and frame times, estimated maximum frame rate, power source, CPU and GPU clocks.
   - **runs:** start and finish of each inventory run. An unfinished run is resumed; onboarding is complete once a run has finished. A run canceled during onboarding is deleted with everything it produced.

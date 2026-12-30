@@ -666,7 +666,7 @@
   color: #c6d0db;
 }
 
-/* ---- Sliders: the footer's columns and the popup's ranges ---- */
+/* ---- Sliders: the footer's columns and the popup's levels ---- */
 
 scale.columns {
   min-width: 258.67px;
@@ -674,7 +674,7 @@ scale.columns {
 }
 
 scale.columns > trough,
-.range > .rail {
+.stops > .rail {
   min-height: 13.33px;
   border: 1px solid transparent;
   border-radius: 6.67px;
@@ -699,13 +699,7 @@ scale.columns > trough > highlight {
   background-image: linear-gradient(180deg, #a1d6d9, #508b92);
 }
 
-.range > .fill {
-  min-height: 5.33px;
-  border-radius: 2.67px;
-  background-image: linear-gradient(180deg, #a1d6d9, #508b92);
-}
-
-.range > .detent {
+.stops > .detent {
   min-width: 2.67px;
   min-height: 2.67px;
   border-radius: 50%;
@@ -713,7 +707,7 @@ scale.columns > trough > highlight {
 }
 
 scale.columns > trough > slider,
-.range > .handle {
+.stops > .handle {
   min-width: 24px;
   min-height: 24px;
   border: 1px solid transparent;
@@ -741,13 +735,13 @@ scale.columns > marks > mark > indicator {
 }
 
 scale.columns > marks > mark > label,
-.range > .stop-label {
+.stops > .stop-label {
   font-size: 12.67px;
   font-weight: 500;
   color: #ccd5df;
 }
 
-.range:disabled {
+.stops:disabled {
   opacity: 0.45;
 }
 
@@ -847,8 +841,9 @@ scale.columns > marks > mark > label,
 /* ---- Details pane ---- */
 
 /* Clear at the top, darkening towards the bottom. */
+/* An even 80% black over the whole browser, unlike the filters popup's gradient. */
 .details-dim {
-  background-image: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.9) 100%);
+  background-color: rgba(0, 0, 0, 0.8);
 }
 
 .details {

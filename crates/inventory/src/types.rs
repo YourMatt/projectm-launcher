@@ -87,22 +87,33 @@ pub struct Settings {
 /// measured like that. Ones from its first minutes can read up to twice as fast.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Cost {
-    /// Reaches the chosen frame rate.
+    /// Reaches the chosen frame rate, with the GPU busy for less than [`LIGHT_GPU_SHARE`] of each
+    /// frame's time.
     Light,
     /// Reaches at least two thirds of it.
     Medium,
+    /// Reaches at least a third of it.
     Heavy,
+    Extreme,
 }
 
+/// The most of each frame's time a Light preset keeps the GPU busy: 20 ms at 30 fps.
+pub const LIGHT_GPU_SHARE: f64 = 0.6;
+
 impl Cost {
-    pub fn new(est_fps: f64, target_fps: u32) -> Self {
+    /// `gpu_ms` is the average GPU time per frame; without it a preset is at best Medium.
+    pub fn new(est_fps: f64, gpu_ms: Option<f64>, target_fps: u32) -> Self {
         let target = f64::from(target_fps);
-        if est_fps >= target {
+        let gpu_light = gpu_ms.is_some_and(|ms| ms * target < LIGHT_GPU_SHARE * 1000.0);
+        if est_fps >= target && gpu_light {
             Self::Light
         } else if est_fps * 3.0 >= target * 2.0 {
+            // Including presets fast enough for Light whose GPU is too busy for it.
             Self::Medium
-        } else {
+        } else if est_fps * 3.0 >= target {
             Self::Heavy
+        } else {
+            Self::Extreme
         }
     }
 }
@@ -279,6 +290,9 @@ pub struct Preset {
     pub favorite: bool,
     pub user_rating: Option<u8>,
     pub last_launched_at: Option<i64>,
+    /// Whether it has its own warp or composite shader code; `None` until its file has been read
+    /// for it (see [`crate::uses_shaders`]).
+    pub shaders: Option<bool>,
     pub preview: Option<Preview>,
     pub profile: Option<Profile>,
 }
@@ -340,7 +354,7 @@ pub struct Profile {
 impl Profile {
     /// Cost at the frame rate chosen in the settings; `None` if the profile run failed.
     pub fn cost(&self, target_fps: u32) -> Option<Cost> {
-        self.est_fps.map(|fps| Cost::new(fps, target_fps))
+        self.est_fps.map(|fps| Cost::new(fps, self.gpu_ms.map(|ms| ms.avg), target_fps))
     }
 }
 

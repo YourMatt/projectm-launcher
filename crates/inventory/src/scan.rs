@@ -13,6 +13,8 @@ pub struct FoundPreset {
     /// Relative to the presets folder.
     pub path: String,
     pub content_hash: String,
+    /// See [`uses_shaders`].
+    pub shaders: bool,
 }
 
 /// What a presets folder contains.
@@ -81,12 +83,28 @@ pub fn scan(folder: &Path) -> Scan {
             result.unreadable.push(format!("{}: file name is not UTF-8", relative.display()));
             continue;
         };
-        match hash_file(entry.path()) {
-            Ok(content_hash) => result.presets.push(FoundPreset { path: path.to_owned(), content_hash }),
+        match fs::read(entry.path()) {
+            Ok(contents) => result.presets.push(FoundPreset {
+                path: path.to_owned(),
+                content_hash: hex(&Sha256::digest(&contents)),
+                shaders: uses_shaders(&contents),
+            }),
             Err(e) => result.unreadable.push(format!("{path}: {e}")),
         }
     }
     result
+}
+
+/// Whether a preset file has its own warp or composite shader code (`warp_1=`, `comp_1=`, …).
+/// Presets without any, in the style of Milkdrop 1, skip the per-pixel shader work that takes most
+/// of this GPU's time.
+pub fn uses_shaders(contents: &[u8]) -> bool {
+    contents.split(|&b| b == b'\n').any(|line| {
+        let line = line.trim_ascii_start();
+        let Some(rest) = line.strip_prefix(b"warp_").or_else(|| line.strip_prefix(b"comp_")) else { return false };
+        let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+        digits > 0 && rest.get(digits) == Some(&b'=')
+    })
 }
 
 /// SHA-256 of a file, in hex. Also identifies the preview audio.
@@ -113,4 +131,18 @@ pub(crate) fn preview_stem(path: &str, content_hash: &str) -> String {
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_shader_code() {
+        assert!(uses_shaders(b"[preset00]\r\nPSVERSION_WARP=2\r\nwarp_1=`shader_body\r\n"));
+        assert!(uses_shaders(b"zoom=1\ncomp_12=`ret = 1;\n"));
+        assert!(!uses_shaders(b"[preset00]\nPSVERSION_WARP=0\nper_frame_1=wave_r = 0.5;\n"));
+        // Variables that only look like it.
+        assert!(!uses_shaders(b"per_frame_1=warp_amount=1;\nwarp=0.5\ncomp_x=1\n"));
+    }
 }
