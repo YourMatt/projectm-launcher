@@ -1,5 +1,6 @@
 //! The touch controls, shown at the top of the screen after a tap (the easy-to-reach part on this
-//! device): the preset's name at the left, and a heart and a close button at the right, over a
+//! device): the preset's name at the left, and the Eco mode leaf, a heart and a close button at
+//! the right, over a
 //! shade that keeps them readable on bright frames. With them, a footer at the bottom left shows
 //! the live frame rate and the CPU and GPU time of each frame, over a shade of its own.
 //!
@@ -13,10 +14,11 @@ use glow::HasContext;
 const BOARD_SCALE: f32 = 1.5;
 /// Space around the controls, from the screen's edges.
 const MARGIN: f32 = 50.0;
-/// Between the name and the heart, and between the heart and the close button.
+/// Between the name and the leaf, and between each button and the next.
 const GAP: f32 = 40.0;
 const CLOSE_SIZE: f32 = 76.0;
 const HEART_SIZE: (f32, f32) = (71.0, 62.0);
+const LEAF_SIZE: f32 = 76.0;
 /// The room left for the shadow around each button in its picture.
 const BUTTON_PADDING: f32 = 20.0;
 const NAME_SIZE: f32 = 44.0;
@@ -41,6 +43,8 @@ const TEXT_COLOR: (f64, f64, f64) = (0.949, 0.965, 0.984);
 const CLOSE_SVG: &[u8] = include_bytes!("../icons/close.svg");
 const HEART_SVG: &[u8] = include_bytes!("../icons/heart.svg");
 const HEART_FILLED_SVG: &[u8] = include_bytes!("../icons/heart-filled.svg");
+const LEAF_SVG: &[u8] = include_bytes!("../icons/leaf.svg");
+const LEAF_ON_SVG: &[u8] = include_bytes!("../icons/leaf-on.svg");
 
 const VERTEX: &str = r#"#version 330 core
 layout(location = 0) in vec2 pos;
@@ -63,9 +67,10 @@ pub struct Layout {
     pub height: f32,
     /// Drawable pixels per board pixel.
     scale: f32,
-    /// Close button and heart: x, y, width, height.
+    /// Close button, heart and leaf: x, y, width, height.
     close: (f32, f32, f32, f32),
     heart: (f32, f32, f32, f32),
+    leaf: (f32, f32, f32, f32),
 }
 
 impl Layout {
@@ -77,7 +82,9 @@ impl Layout {
         let close = (close_x, MARGIN * s, CLOSE_SIZE * s, CLOSE_SIZE * s);
         let (hw, hh) = (HEART_SIZE.0 * s, HEART_SIZE.1 * s);
         let heart = (close_x - GAP * s - hw, middle - hh / 2.0, hw, hh);
-        Self { width, height, scale: s, close, heart }
+        let lw = LEAF_SIZE * s;
+        let leaf = (heart.0 - GAP * s - lw, middle - lw / 2.0, lw, lw);
+        Self { width, height, scale: s, close, heart, leaf }
     }
 
     pub fn hits_close(&self, x: f32, y: f32) -> bool {
@@ -86,6 +93,10 @@ impl Layout {
 
     pub fn hits_heart(&self, x: f32, y: f32) -> bool {
         self.hits(self.heart, x, y)
+    }
+
+    pub fn hits_leaf(&self, x: f32, y: f32) -> bool {
+        self.hits(self.leaf, x, y)
     }
 
     /// With some slack around the button, short of reaching its neighbour.
@@ -115,6 +126,7 @@ struct Shown {
     layout: Layout,
     title: String,
     favorite: bool,
+    eco: bool,
 }
 
 /// What the footer shows.
@@ -133,6 +145,7 @@ pub struct Overlay {
     opacity: glow::UniformLocation,
     title: String,
     favorite: bool,
+    eco: bool,
     /// The footer's values: frames per second, CPU time and GPU time, ready to show.
     stats: [String; 3],
     /// What the textures hold, once drawn.
@@ -141,7 +154,7 @@ pub struct Overlay {
 }
 
 impl Overlay {
-    pub fn new(gl: &glow::Context, title: String, favorite: bool) -> Result<Self, String> {
+    pub fn new(gl: &glow::Context, title: String, favorite: bool, eco: bool) -> Result<Self, String> {
         unsafe {
             let program = gl.create_program()?;
             for (kind, src) in [(glow::VERTEX_SHADER, VERTEX), (glow::FRAGMENT_SHADER, FRAGMENT)] {
@@ -170,8 +183,12 @@ impl Overlay {
             let texture = new_texture(gl)?;
             let footer_texture = new_texture(gl)?;
             let stats = ["–".to_string(), "–".to_string(), "–".to_string()];
-            Ok(Self { program, vao, vbo, texture, footer_texture, opacity, title, favorite, stats, drawn: None, footer_drawn: None })
+            Ok(Self { program, vao, vbo, texture, footer_texture, opacity, title, favorite, eco, stats, drawn: None, footer_drawn: None })
         }
+    }
+
+    pub fn set_eco(&mut self, eco: bool) {
+        self.eco = eco;
     }
 
     /// The footer's values, already formatted.
@@ -193,7 +210,7 @@ impl Overlay {
 
     /// Draws the controls and the footer into the default framebuffer, `opacity` 0..1 for fading.
     pub fn draw(&mut self, gl: &glow::Context, l: &Layout, opacity: f32) -> Result<(), String> {
-        let shown = Shown { layout: *l, title: self.title.clone(), favorite: self.favorite };
+        let shown = Shown { layout: *l, title: self.title.clone(), favorite: self.favorite, eco: self.eco };
         if self.drawn.as_ref() != Some(&shown) {
             let (pixels, width, height) = paint(&shown)?;
             upload(gl, self.texture, &pixels, width, height);
@@ -296,12 +313,13 @@ fn paint(shown: &Shown) -> Result<(Vec<u8>, i32, i32), String> {
         cr.paint().map_err(|e| e.to_string())?;
 
         let heart = if shown.favorite { HEART_FILLED_SVG } else { HEART_SVG };
+        button(&cr, if shown.eco { LEAF_ON_SVG } else { LEAF_SVG }, l.leaf, s)?;
         button(&cr, heart, l.heart, s)?;
         button(&cr, CLOSE_SVG, l.close, s)?;
 
         // The name fills what's left of the row, and ends in "…" if it doesn't fit.
         let left = MARGIN as f64 * s;
-        let room = l.heart.0 as f64 - GAP as f64 * s - left;
+        let room = l.leaf.0 as f64 - GAP as f64 * s - left;
         if room > 0.0 && !shown.title.is_empty() {
             let text = pangocairo::functions::create_layout(&cr);
             let mut font = pango::FontDescription::from_string("Inter Variable Bold");
@@ -482,6 +500,11 @@ mod tests {
         assert!(l.hits_heart(1950.0, 90.0));
         assert!(!l.hits_heart(2100.0, 90.0));
         assert!(!l.hits_close(1000.0, 90.0));
+        // The leaf: 40 px left of the heart, centered on the line.
+        assert_eq!(l.leaf, (1923.0 - 40.0 - 76.0, 50.0, 76.0, 76.0));
+        assert!(l.hits_leaf(1840.0, 90.0));
+        assert!(!l.hits_leaf(1950.0, 90.0));
+        assert!(!l.hits_heart(1840.0, 90.0));
     }
 
     #[test]

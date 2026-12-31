@@ -1,0 +1,29 @@
+<svg width="116" height="116" viewBox="0 0 116 116" fill="none" xmlns="http://www.w3.org/2000/svg">
+<!-- The player's Eco mode button, on, from the Figma board "Fullscreen player"; 20 px of room for the shadow on each side. -->
+<defs><filter id="raise" x="0" y="0" width="116" height="116" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="4"/>
+<feGaussianBlur stdDeviation="3.5"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0.027451 0 0 0 0 0.0392157 0 0 0 0 0.0627451 0 0 0 0.65 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="drop"/>
+<feBlend mode="normal" in="SourceGraphic" in2="drop" result="shape"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="2"/>
+<feGaussianBlur stdDeviation="1.5"/>
+<feComposite in2="hardAlpha" operator="arithmetic" k2="-1" k3="1"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0.862745 0 0 0 0 0.901961 0 0 0 0 0.941176 0 0 0 0.24 0"/>
+<feBlend mode="normal" in2="shape" result="light"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="-3"/>
+<feGaussianBlur stdDeviation="2"/>
+<feComposite in2="hardAlpha" operator="arithmetic" k2="-1" k3="1"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.32 0"/>
+<feBlend mode="normal" in2="light"/>
+</filter><linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9EEDA8"/><stop offset="0.06" stop-color="#78DB87"/><stop offset="0.5" stop-color="#45B861"/><stop offset="1" stop-color="#21783D"/></linearGradient><linearGradient id="edge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#BFF7C7"/><stop offset="0.45" stop-color="#52B36B"/><stop offset="1" stop-color="#12451F"/></linearGradient>
+<clipPath id="inside"><path transform="translate(20 20) scale(3.1667)" d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/></clipPath></defs>
+<g filter="url(#raise)">
+<path transform="translate(20 20) scale(3.1667)" d="M2.6 21.4c0-3 1.85-5.36 5.08-6C10.1 14.92 12.4 13.4 13.4 12.4" stroke="#45B861" stroke-width="1.6" stroke-linecap="round"/>
+<path transform="translate(20 20) scale(3.1667)" d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z" fill="url(#fill)"/>
+<path transform="translate(20 20) scale(3.1667)" d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z" stroke="url(#edge)" stroke-width="1.4" stroke-linejoin="round" clip-path="url(#inside)"/>
+</g></svg>

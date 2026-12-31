@@ -11,7 +11,7 @@ use crate::storage::{data_dir, free_space};
 use crate::widgets::{self, *};
 use adw::prelude::*;
 use gtk::{gio, glib};
-use projectm_inventory::{Error, Inventory, Settings};
+use projectm_inventory::{Error, Inventory, Performance, Settings};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io;
@@ -21,7 +21,9 @@ use std::time::Duration;
 
 const FPS_RANGE: std::ops::RangeInclusive<u32> = 10..=60;
 const MESH_RANGE: std::ops::RangeInclusive<u32> = 8..=256;
-const RENDER_SCALES: [(f64, &str); 3] = [(0.5, "50%"), (0.75, "75%"), (1.0, "100%")];
+const RENDER_SCALES: &[(f64, &str)] = &[(0.5, "50%"), (0.75, "75%"), (1.0, "100%")];
+/// Eco mode goes lower still.
+const ECO_RENDER_SCALES: &[(f64, &str)] = &[(0.25, "25%"), (0.5, "50%"), (0.75, "75%"), (1.0, "100%")];
 const GAIN_RANGE: (f64, f64) = (-20.0, 20.0);
 /// How often the level meter is redrawn.
 const METER_INTERVAL: Duration = Duration::from_millis(50);
@@ -36,6 +38,8 @@ const SIZE_HINT: &str = "50 to 3,600 px per side. Changing it re-renders every p
 const GAIN_HINT: &str = "Saved for each microphone. Talk or play music nearby and keep the meter in Good.";
 const FPS_HINT: &str = "The player’s target. The performance levels in the filters follow it.";
 const MESH_HINT: &str = "Detail of each preset’s motion grid. Lower is faster.";
+const ECO_FPS_HINT: &str = "The player’s target while Eco mode is on.";
+const ECO_MESH_HINT: &str = "Detail of each preset’s motion grid while Eco mode is on.";
 
 /// How the page was left.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,12 +125,8 @@ pub struct Preferences {
     gain_text: gtk::Label,
     gain: gtk::Scale,
     level: gtk::DrawingArea,
-    fps_text: gtk::Label,
-    fps: gtk::Entry,
-    mesh_text: gtk::Label,
-    mesh_width: gtk::Entry,
-    mesh_height: gtk::Entry,
-    scale_buttons: Vec<gtk::ToggleButton>,
+    performance: PerformanceRows,
+    eco: PerformanceRows,
 }
 
 impl Preferences {
@@ -140,13 +140,9 @@ impl Preferences {
         let chosen_audio = saved.preview_audio.clone().filter(|_| custom_audio.exists());
         let audio = if chosen_audio.is_some() { custom_audio.clone() } else { audio::default_track() };
 
-        let scale_buttons: Vec<_> = RENDER_SCALES
-            .iter()
-            .map(|(_, name)| gtk::ToggleButton::builder().label(*name).focus_on_click(false).css_classes(["segment"]).build())
-            .collect();
-        for button in &scale_buttons[1..] {
-            button.set_group(Some(&scale_buttons[0]));
-        }
+        let normal = Performance { fps: saved.fps, mesh: saved.mesh, render_scale: saved.render_scale };
+        let performance = PerformanceRows::new("", FPS_HINT, MESH_HINT, RENDER_SCALES, normal);
+        let eco = PerformanceRows::new("Eco mode ", ECO_FPS_HINT, ECO_MESH_HINT, ECO_RENDER_SCALES, saved.eco);
         let gain = gtk::Scale::builder()
             .orientation(gtk::Orientation::Horizontal)
             .draw_value(false)
@@ -193,7 +189,7 @@ impl Preferences {
             syncing: Cell::default(),
             page: gtk::Box::new(gtk::Orientation::Vertical, 0).upcast(),
             actions,
-            lead: text("Manage your preset library, previews, audio input and performance.", "lead"),
+            lead: text("Manage your preset library, previews, audio input, performance and Eco mode.", "lead"),
             cancel,
             save,
             badge: label("", "badge"),
@@ -215,12 +211,8 @@ impl Preferences {
             gain_text: text(GAIN_HINT, "card-text"),
             gain,
             level: gtk::DrawingArea::builder().content_height(13).hexpand(true).css_classes(["level"]).build(),
-            fps_text: text(FPS_HINT, "card-text"),
-            fps: number_entry("Frame rate", 3),
-            mesh_text: text(MESH_HINT, "card-text"),
-            mesh_width: number_entry("Mesh width", 3),
-            mesh_height: number_entry("Mesh height", 3),
-            scale_buttons,
+            performance,
+            eco,
             saved,
         });
         this.remove.add_css_class("destructive");
@@ -332,34 +324,18 @@ impl Preferences {
         card.append(&setting("Microphone gain", &self.gain_text, 9, &[gain.upcast_ref()]));
         content.append(&card);
 
-        let card = column(0, "card");
-        card.append(&heading(
+        content.append(&self.performance.card(
             icon!("gauge", 23),
             "Performance",
-            Some(&text("How the player renders. Lighter settings keep heavy presets smooth.", "card-text")),
+            "How the player renders. Lighter settings keep heavy presets smooth.",
+            "Renders below screen resolution and scales up. 50% keeps the heaviest presets near 30 fps.",
         ));
-        card.append(&divider());
-        card.append(&setting("Frame rate", &self.fps_text, 8, &[self.fps.upcast_ref(), label("fps", "unit").upcast_ref()]));
-        card.append(&divider());
-        card.append(&setting(
-            "Mesh size",
-            &self.mesh_text,
-            8,
-            &[self.mesh_width.upcast_ref(), label("×", "unit").upcast_ref(), self.mesh_height.upcast_ref()],
+        content.append(&self.eco.card(
+            icon!("leaf", 23),
+            "Eco mode performance",
+            "Used instead while Eco mode is on in the player. Saves battery and keeps the tablet cool.",
+            "Renders below screen resolution and scales up. 25% is the lightest, for long sessions on battery.",
         ));
-        card.append(&divider());
-        let scales = gtk::Box::builder()
-            .homogeneous(true)
-            .valign(gtk::Align::Center)
-            .css_classes(["audio-switch", "choice-switch"])
-            .build();
-        for button in &self.scale_buttons {
-            scales.append(button);
-        }
-        let scale_hint =
-            text("Renders below screen resolution and scales up. 50% keeps the heaviest presets near 30 fps.", "card-text");
-        card.append(&setting("Render scale", &scale_hint, 9, &[scales.upcast_ref()]));
-        content.append(&card);
 
         let page = self.page.downcast_ref::<gtk::Box>().expect("the page is a box");
         page.set_vexpand(true);
@@ -380,10 +356,8 @@ impl Preferences {
         let s = &self.saved;
         self.width.set_text(&s.preview_size.0.to_string());
         self.height.set_text(&s.preview_size.1.to_string());
-        self.fps.set_text(&s.fps.to_string());
-        self.mesh_width.set_text(&s.mesh.0.to_string());
-        self.mesh_height.set_text(&s.mesh.1.to_string());
-        self.scale_buttons[nearest_scale(s.render_scale)].set_active(true);
+        self.performance.fill_in();
+        self.eco.fill_in();
     }
 
     // ---- Behavior ----
@@ -417,7 +391,8 @@ impl Preferences {
             ));
             entry.add_controller(focus);
         }
-        for entry in [&self.width, &self.height, &self.fps, &self.mesh_width, &self.mesh_height] {
+        let entries = [&self.width, &self.height].into_iter().chain(self.performance.entries()).chain(self.eco.entries());
+        for entry in entries {
             entry.connect_changed(glib::clone!(
                 #[weak(rename_to = this)]
                 self,
@@ -694,21 +669,6 @@ impl Preferences {
         Some((value(&self.width)?, value(&self.height)?))
     }
 
-    fn fps(&self) -> Option<u32> {
-        entry_value(&self.fps).filter(|fps| FPS_RANGE.contains(fps))
-    }
-
-    fn mesh(&self) -> Option<(u32, u32)> {
-        let value = |entry| entry_value(entry).filter(|side| MESH_RANGE.contains(side));
-        Some((value(&self.mesh_width)?, value(&self.mesh_height)?))
-    }
-
-    fn render_scale(&self) -> f64 {
-        let chosen = self.scale_buttons.iter().position(|b| b.is_active()).unwrap_or(RENDER_SCALES.len() - 1);
-        // An unchanged choice keeps the saved value, which may lie between the choices.
-        if chosen == nearest_scale(self.saved.render_scale) { self.saved.render_scale } else { RENDER_SCALES[chosen].0 }
-    }
-
     fn changes(&self) -> Vec<Change> {
         rebuild_changes(&self.saved, &self.folder.borrow(), self.audio_changed.get(), self.size())
     }
@@ -726,14 +686,8 @@ impl Preferences {
         for entry in [&self.width, &self.height] {
             set_class(entry, "error", entry_value(entry).and_then(even_size).is_none());
         }
-        let fps_ok = self.fps().is_some();
-        set_class(&self.fps, "error", !fps_ok);
-        say(&self.fps_text, if fps_ok { FPS_HINT } else { "The frame rate can be from 10 to 60 fps." }, !fps_ok);
-        for entry in [&self.mesh_width, &self.mesh_height] {
-            set_class(entry, "error", entry_value(entry).filter(|side| MESH_RANGE.contains(side)).is_none());
-        }
-        let mesh_ok = self.mesh().is_some();
-        say(&self.mesh_text, if mesh_ok { MESH_HINT } else { "Each side can be from 8 to 256." }, !mesh_ok);
+        let performance_ok = self.performance.update();
+        let eco_ok = self.eco.update();
 
         match &*self.folder_state.borrow() {
             Folder::Counting => {
@@ -751,7 +705,7 @@ impl Preferences {
         }
 
         let fits = self.update_estimate(size);
-        let ready = size.is_some() && fps_ok && mesh_ok && self.presets().is_some() && !self.checking_audio.get();
+        let ready = size.is_some() && performance_ok && eco_ok && self.presets().is_some() && !self.checking_audio.get();
         self.save.set_sensitive(ready && fits && !self.saving.get());
     }
 
@@ -839,20 +793,21 @@ impl Preferences {
         let convert = self.audio_changed.get() && self.chosen_audio.borrow().is_some();
         let custom_audio = self.custom_audio.clone();
         let gains: Vec<(String, f64)> = self.gains.borrow().iter().map(|(k, v)| (k.clone(), *v)).collect();
-        let page = (self.size(), self.fps(), self.mesh(), self.render_scale(), self.microphone.borrow().clone());
+        let page = (self.size(), self.performance.values(), self.eco.values(), self.microphone.borrow().clone());
         let chosen_audio = self.chosen_audio.borrow().clone();
         let this = self.this.clone();
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(move || -> Result<(), String> {
                 let text = |e: Error| e.to_string();
                 let mut inventory = Inventory::open(&data_dir()).map_err(text)?;
-                let (Some(preview_size), Some(fps), Some(mesh), render_scale, microphone) = page else {
+                let (Some(preview_size), Some(performance), Some(eco), microphone) = page else {
                     return Err("a value isn’t valid".into());
                 };
                 if convert {
                     audio::convert(&audio, &custom_audio).map_err(|e| e.to_string())?;
                 }
-                // The audio source may have been changed in the header meanwhile.
+                // The audio source may have been changed in the header meanwhile, and Eco mode in
+                // the player.
                 let current = inventory.settings().map_err(text)?;
                 let settings = Settings {
                     presets_folder: folder,
@@ -860,9 +815,11 @@ impl Preferences {
                     microphone,
                     preview_audio: chosen_audio,
                     preview_size,
-                    fps,
-                    mesh,
-                    render_scale,
+                    fps: performance.fps,
+                    mesh: performance.mesh,
+                    render_scale: performance.render_scale,
+                    eco_mode: current.eco_mode,
+                    eco,
                 };
                 inventory.save_settings(&settings).map_err(text)?;
                 for (key, gain) in gains {
@@ -950,9 +907,124 @@ fn rebuild_text(changes: &[Change], presets: u64, estimate: &Estimate) -> String
 }
 
 /// The render scale choice closest to `scale`.
-fn nearest_scale(scale: f64) -> usize {
-    let distance = |i: usize| (RENDER_SCALES[i].0 - scale).abs();
-    (0..RENDER_SCALES.len()).min_by(|&a, &b| distance(a).total_cmp(&distance(b))).unwrap_or(RENDER_SCALES.len() - 1)
+fn nearest_scale(scales: &[(f64, &str)], scale: f64) -> usize {
+    let distance = |i: usize| (scales[i].0 - scale).abs();
+    (0..scales.len()).min_by(|&a, &b| distance(a).total_cmp(&distance(b))).unwrap_or(scales.len() - 1)
+}
+
+/// The rows for one set of performance values: the player's usual ones, or Eco mode's.
+struct PerformanceRows {
+    fps_hint: &'static str,
+    mesh_hint: &'static str,
+    fps_text: gtk::Label,
+    fps: gtk::Entry,
+    mesh_text: gtk::Label,
+    mesh_width: gtk::Entry,
+    mesh_height: gtk::Entry,
+    scales: &'static [(f64, &'static str)],
+    scale_buttons: Vec<gtk::ToggleButton>,
+    saved: Performance,
+}
+
+impl PerformanceRows {
+    /// `name` starts the entries' accessible names, to tell the two sets apart.
+    fn new(
+        name: &str,
+        fps_hint: &'static str,
+        mesh_hint: &'static str,
+        scales: &'static [(f64, &'static str)],
+        saved: Performance,
+    ) -> Self {
+        let scale_buttons: Vec<_> = scales
+            .iter()
+            .map(|(_, name)| gtk::ToggleButton::builder().label(*name).focus_on_click(false).css_classes(["segment"]).build())
+            .collect();
+        for button in &scale_buttons[1..] {
+            button.set_group(Some(&scale_buttons[0]));
+        }
+        let capitalized = |words: &str| if name.is_empty() { words.to_owned() } else { format!("{name}{}", words.to_lowercase()) };
+        Self {
+            fps_hint,
+            mesh_hint,
+            fps_text: text(fps_hint, "card-text"),
+            fps: number_entry(&capitalized("Frame rate"), 3),
+            mesh_text: text(mesh_hint, "card-text"),
+            mesh_width: number_entry(&capitalized("Mesh width"), 3),
+            mesh_height: number_entry(&capitalized("Mesh height"), 3),
+            scales,
+            scale_buttons,
+            saved,
+        }
+    }
+
+    fn card(&self, icon: gtk::Image, title: &str, description: &str, scale_hint: &str) -> gtk::Box {
+        let card = column(0, "card");
+        card.append(&heading(icon, title, Some(&text(description, "card-text"))));
+        card.append(&divider());
+        card.append(&setting("Frame rate", &self.fps_text, 8, &[self.fps.upcast_ref(), label("fps", "unit").upcast_ref()]));
+        card.append(&divider());
+        card.append(&setting(
+            "Mesh size",
+            &self.mesh_text,
+            8,
+            &[self.mesh_width.upcast_ref(), label("×", "unit").upcast_ref(), self.mesh_height.upcast_ref()],
+        ));
+        card.append(&divider());
+        let scales = gtk::Box::builder()
+            .homogeneous(true)
+            .valign(gtk::Align::Center)
+            .css_classes(["audio-switch", "choice-switch"])
+            .build();
+        for button in &self.scale_buttons {
+            scales.append(button);
+        }
+        card.append(&setting("Render scale", &text(scale_hint, "card-text"), 9, &[scales.upcast_ref()]));
+        card
+    }
+
+    fn fill_in(&self) {
+        self.fps.set_text(&self.saved.fps.to_string());
+        self.mesh_width.set_text(&self.saved.mesh.0.to_string());
+        self.mesh_height.set_text(&self.saved.mesh.1.to_string());
+        self.scale_buttons[nearest_scale(self.scales, self.saved.render_scale)].set_active(true);
+    }
+
+    fn entries(&self) -> [&gtk::Entry; 3] {
+        [&self.fps, &self.mesh_width, &self.mesh_height]
+    }
+
+    fn fps(&self) -> Option<u32> {
+        entry_value(&self.fps).filter(|fps| FPS_RANGE.contains(fps))
+    }
+
+    fn mesh(&self) -> Option<(u32, u32)> {
+        let value = |entry| entry_value(entry).filter(|side| MESH_RANGE.contains(side));
+        Some((value(&self.mesh_width)?, value(&self.mesh_height)?))
+    }
+
+    fn render_scale(&self) -> f64 {
+        let chosen = self.scale_buttons.iter().position(|b| b.is_active()).unwrap_or(self.scales.len() - 1);
+        // An unchanged choice keeps the saved value, which may lie between the choices.
+        if chosen == nearest_scale(self.scales, self.saved.render_scale) { self.saved.render_scale } else { self.scales[chosen].0 }
+    }
+
+    /// The values, if they're all valid.
+    fn values(&self) -> Option<Performance> {
+        Some(Performance { fps: self.fps()?, mesh: self.mesh()?, render_scale: self.render_scale() })
+    }
+
+    /// Marks invalid values and explains them. Returns whether all are valid.
+    fn update(&self) -> bool {
+        let fps_ok = self.fps().is_some();
+        set_class(&self.fps, "error", !fps_ok);
+        say(&self.fps_text, if fps_ok { self.fps_hint } else { "The frame rate can be from 10 to 60 fps." }, !fps_ok);
+        for entry in [&self.mesh_width, &self.mesh_height] {
+            set_class(entry, "error", entry_value(entry).filter(|side| MESH_RANGE.contains(side)).is_none());
+        }
+        let mesh_ok = self.mesh().is_some();
+        say(&self.mesh_text, if mesh_ok { self.mesh_hint } else { "Each side can be from 8 to 256." }, !mesh_ok);
+        fps_ok && mesh_ok
+    }
 }
 
 /// Where a level in dB is along the meter, from 0 to 1. Full scale is where clipping starts.
@@ -1079,6 +1151,8 @@ mod tests {
             fps: 30,
             mesh: (48, 36),
             render_scale: 1.0,
+            eco_mode: false,
+            eco: Performance { fps: 20, mesh: (32, 24), render_scale: 0.5 },
         }
     }
 
@@ -1106,10 +1180,13 @@ mod tests {
 
     #[test]
     fn render_scales_and_meter() {
-        assert_eq!(nearest_scale(1.0), 2);
-        assert_eq!(nearest_scale(0.5), 0);
-        assert_eq!(nearest_scale(0.7), 1);
-        assert_eq!(nearest_scale(0.3), 0);
+        assert_eq!(nearest_scale(RENDER_SCALES, 1.0), 2);
+        assert_eq!(nearest_scale(RENDER_SCALES, 0.5), 0);
+        assert_eq!(nearest_scale(RENDER_SCALES, 0.7), 1);
+        assert_eq!(nearest_scale(RENDER_SCALES, 0.3), 0);
+        assert_eq!(nearest_scale(ECO_RENDER_SCALES, 0.25), 0);
+        assert_eq!(nearest_scale(ECO_RENDER_SCALES, 0.3), 0);
+        assert_eq!(nearest_scale(ECO_RENDER_SCALES, 0.5), 1);
         assert_eq!(level_position(METER_FLOOR_DB), 0.0);
         assert_eq!(level_position(-200.0), 0.0);
         assert!((level_position(-0.001) - METER_CLIP_AT).abs() < 1e-3);

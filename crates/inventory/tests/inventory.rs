@@ -328,8 +328,11 @@ fn settings_start_at_the_defaults_and_are_kept() {
             fps: 30,
             mesh: (48, 36),
             render_scale: 1.0,
+            eco_mode: false,
+            eco: Performance { fps: 20, mesh: (32, 24), render_scale: 0.5 },
         }
     );
+    assert_eq!(defaults.performance(), Performance { fps: 30, mesh: (48, 36), render_scale: 1.0 });
     let changed = Settings {
         presets_folder: "/media/presets".into(),
         audio_source: AudioSource::Microphone,
@@ -339,19 +342,27 @@ fn settings_start_at_the_defaults_and_are_kept() {
         fps: 60,
         mesh: (64, 48),
         render_scale: 0.5,
+        eco_mode: true,
+        eco: Performance { fps: 15, mesh: (24, 18), render_scale: 0.25 },
     };
+    assert_eq!(changed.performance(), changed.eco);
     f.inventory.save_settings(&changed).unwrap();
     for bad in [
         Settings { preview_size: (48, 400), ..defaults.clone() },
         Settings { preview_size: (600, 3602), ..defaults.clone() },
         Settings { preview_size: (601, 400), ..defaults.clone() },
         Settings { render_scale: 0.0, ..defaults.clone() },
+        Settings { eco: Performance { render_scale: 0.0, ..defaults.eco }, ..defaults.clone() },
+        Settings { eco: Performance { fps: 0, ..defaults.eco }, ..defaults.clone() },
         Settings { fps: 0, ..defaults },
     ] {
         assert!(f.inventory.save_settings(&bad).is_err(), "{bad:?}");
     }
     f.inventory = Inventory::open(&f.dir.path().join("data")).unwrap();
     assert_eq!(f.inventory.settings().unwrap(), changed);
+    // The player's leaf changes only Eco mode.
+    f.inventory.set_eco_mode(false).unwrap();
+    assert_eq!(f.inventory.settings().unwrap(), Settings { eco_mode: false, ..changed });
 }
 
 #[test]

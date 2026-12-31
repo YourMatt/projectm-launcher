@@ -25,7 +25,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{fmt, fs, io};
 
 /// Schema changes, oldest first. Never edit one that has shipped; add another.
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_initial.sql"), include_str!("../migrations/002_shaders.sql")];
+const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_initial.sql"), include_str!("../migrations/002_shaders.sql"),
+    include_str!("../migrations/003_eco.sql"),
+];
 
 #[derive(Debug)]
 pub enum Error {
@@ -152,7 +154,8 @@ impl Inventory {
     pub fn settings(&self) -> Result<Settings> {
         Ok(self.db.query_row(
             "SELECT presets_folder, audio_source, microphone, preview_audio, preview_width, preview_height,
-                 fps, mesh_width, mesh_height, render_scale FROM settings",
+                 fps, mesh_width, mesh_height, render_scale,
+                 eco_mode, eco_fps, eco_mesh_width, eco_mesh_height, eco_render_scale FROM settings",
             [],
             |r| {
                 Ok(Settings {
@@ -164,6 +167,8 @@ impl Inventory {
                     fps: r.get(6)?,
                     mesh: (r.get(7)?, r.get(8)?),
                     render_scale: r.get(9)?,
+                    eco_mode: r.get(10)?,
+                    eco: Performance { fps: r.get(11)?, mesh: (r.get(12)?, r.get(13)?), render_scale: r.get(14)? },
                 })
             },
         )?)
@@ -174,7 +179,8 @@ impl Inventory {
         let folder = s.presets_folder.to_str().ok_or_else(|| Error::PathNotUtf8(s.presets_folder.clone()))?;
         self.db.execute(
             "UPDATE settings SET presets_folder = ?, audio_source = ?, microphone = ?, preview_audio = ?,
-                 preview_width = ?, preview_height = ?, fps = ?, mesh_width = ?, mesh_height = ?, render_scale = ?",
+                 preview_width = ?, preview_height = ?, fps = ?, mesh_width = ?, mesh_height = ?, render_scale = ?,
+                 eco_mode = ?, eco_fps = ?, eco_mesh_width = ?, eco_mesh_height = ?, eco_render_scale = ?",
             params![
                 folder,
                 s.audio_source,
@@ -186,8 +192,19 @@ impl Inventory {
                 s.mesh.0,
                 s.mesh.1,
                 s.render_scale,
+                s.eco_mode,
+                s.eco.fps,
+                s.eco.mesh.0,
+                s.eco.mesh.1,
+                s.eco.render_scale,
             ],
         )?;
+        Ok(())
+    }
+
+    /// Saves only whether Eco mode is on, as the player's leaf changes it.
+    pub fn set_eco_mode(&mut self, on: bool) -> Result<()> {
+        self.db.execute("UPDATE settings SET eco_mode = ?", [on])?;
         Ok(())
     }
 

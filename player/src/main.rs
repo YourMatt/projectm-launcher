@@ -7,10 +7,12 @@
 //!   gain <dB>         microphone gain, applied to the samples before projectM
 //!   quit              close the player
 //! Standard output carries one JSON event per line (started, first_frame, preset_loaded,
-//! preset_failed, stats, paused, resumed, inhibit, window, tap, favorite, closed).
+//! preset_failed, stats, paused, resumed, inhibit, window, tap, favorite, eco, performance, closed).
 //!
-//! Touch: tap to show the controls at the top: the preset's name, a heart that marks it as a
-//! favorite (reported as a `favorite` event), and a close button. A footer at the bottom left
+//! Touch: tap to show the controls at the top: the preset's name, a leaf that turns Eco mode on
+//! or off (reported as an `eco` event), a heart that marks it as a favorite (reported as a
+//! `favorite` event), and a close button. Eco mode swaps the frame rate, mesh size and render
+//! scale for the `--eco-*` values without restarting the preset. A footer at the bottom left
 //! shows the live frame rate and each frame's CPU and GPU time. They stay up for 10 seconds, then fade out.
 //! Keyboard: Esc or Q closes.
 //!
@@ -70,6 +72,18 @@ struct Args {
     /// Render resolution relative to the screen (e.g. 0.5 renders at half size and scales up)
     #[arg(long, default_value_t = 1.0)]
     scale: f32,
+    /// Start in Eco mode, with the leaf lit
+    #[arg(long)]
+    eco: bool,
+    /// Eco mode's frame rate
+    #[arg(long, default_value_t = 20)]
+    eco_fps: u32,
+    /// Eco mode's mesh size, WIDTHxHEIGHT
+    #[arg(long, default_value = "32x24", value_parser = parse_size)]
+    eco_mesh: (usize, usize),
+    /// Eco mode's render scale
+    #[arg(long, default_value_t = 0.5)]
+    eco_scale: f32,
     /// Display to go full screen on (0 = main)
     #[arg(long, default_value_t = 0)]
     display: i32,
@@ -86,6 +100,24 @@ struct Args {
     /// Seconds the controls stay fully visible after a tap, before they fade out
     #[arg(long, default_value_t = 10.0)]
     bar_seconds: f64,
+}
+
+/// Frame rate, mesh size and render scale, for normal or Eco mode.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Performance {
+    fps: u32,
+    mesh: (usize, usize),
+    scale: f32,
+}
+
+impl Args {
+    fn performance(&self, eco: bool) -> Performance {
+        if eco {
+            Performance { fps: self.eco_fps, mesh: self.eco_mesh, scale: self.eco_scale }
+        } else {
+            Performance { fps: self.fps, mesh: self.mesh, scale: self.scale }
+        }
+    }
 }
 
 /// How long the controls take to fade out, after their time is up.
@@ -268,11 +300,13 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
     let dpi = video.display_dpi(display).map(|d| d.0).ok();
     let ui_scale = args.ui_scale.unwrap_or_else(|| dpi.map_or(1.0, |d| ((d / 96.0) * 4.0).round() / 4.0).max(1.0));
     let mut layout = overlay::Layout::new(drawable, ui_scale);
-    let render_size = |d: (u32, u32)| (even(d.0 as f32 * args.scale), even(d.1 as f32 * args.scale));
-    let mut rsize = render_size(drawable);
+    let mut eco = args.eco;
+    let mut perf = args.performance(eco);
+    let render_size = |d: (u32, u32), scale: f32| (even(d.0 as f32 * scale), even(d.1 as f32 * scale));
+    let mut rsize = render_size(drawable, perf.scale);
 
     projectm::capture_logs(projectm::LogLevel::Warn);
-    let settings = projectm::Settings { width: rsize.0, height: rsize.1, fps: args.fps as i32, mesh: args.mesh, ..Default::default() };
+    let settings = projectm::Settings { width: rsize.0, height: rsize.1, fps: perf.fps as i32, mesh: perf.mesh, ..Default::default() };
     // SAFETY: the GL context is current on this thread and outlives `pm` (dropped before it).
     let mut pm = unsafe { projectm::ProjectM::new(&settings) }.map_err(|e| e.to_string())?;
     if !args.textures.is_empty() {
@@ -280,15 +314,15 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
         pm.set_texture_search_paths(&dirs).map_err(|e| e.to_string())?;
     }
     pm.load_preset(&args.preset).map_err(|e| e.to_string())?;
-    let mut target = if args.scale < 0.999 { Some(ScaledTarget::new(&gl, rsize.0 as i32, rsize.1 as i32)?) } else { None };
+    let mut target = if perf.scale < 0.999 { Some(ScaledTarget::new(&gl, rsize.0 as i32, rsize.1 as i32)?) } else { None };
     let title = args.title.clone().unwrap_or_else(|| file_title(&args.preset));
-    let mut overlay = overlay::Overlay::new(&gl, title, args.favorite)?;
+    let mut overlay = overlay::Overlay::new(&gl, title, args.favorite, eco)?;
     let mut timings = timing::Timings::new(&gl)?;
 
     ev.emit("started", json!({
         "preset": args.preset, "libprojectm": projectm::version(), "video_driver": video.current_video_driver(),
         "displays": displays, "display": display, "drawable": [drawable.0, drawable.1],
-        "render_size": [rsize.0, rsize.1], "ui_scale": ui_scale, "display_dpi": dpi, "fps": args.fps,
+        "render_size": [rsize.0, rsize.1], "ui_scale": ui_scale, "display_dpi": dpi, "fps": perf.fps, "eco": eco,
         "source": args.source.as_deref().unwrap_or("(default)"),
         "gl": unsafe { gl.get_parameter_string(glow::RENDERER) },
     }));
@@ -320,7 +354,8 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
     let mut switch_requests = 0u32;
     let mut last_power_check = Instant::now() - Duration::from_secs(10);
     let mut on_ac = false;
-    let frame_budget = Duration::from_secs_f64(1.0 / args.fps.max(1) as f64);
+    let budget = |p: &Performance| Duration::from_secs_f64(1.0 / p.fps.max(1) as f64);
+    let mut frame_budget = budget(&perf);
     let mut next_frame = Instant::now();
     // Stats since the last stats event.
     let mut stat_start = Instant::now();
@@ -365,7 +400,7 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
                             if d != drawable {
                                 drawable = d;
                                 layout = overlay::Layout::new(drawable, ui_scale);
-                                rsize = render_size(drawable);
+                                rsize = render_size(drawable, perf.scale);
                                 pm.set_window_size(rsize.0, rsize.1);
                                 if let Some(t) = target.take() {
                                     t.delete(&gl);
@@ -389,6 +424,7 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
                     _ if !visible => "show_bar",
                     _ if layout.hits_close(x, y) => "close",
                     _ if layout.hits_heart(x, y) => "favorite",
+                    _ if layout.hits_leaf(x, y) => "eco",
                     _ => "hide_bar",
                 };
                 ev.emit("tap", json!({ "x": x.round(), "y": y.round(), "action": action }));
@@ -403,8 +439,12 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
                             let favorite = !overlay.favorite();
                             overlay.set_favorite(favorite);
                             ev.emit("favorite", json!({ "on": favorite }));
+                        } else if action == "eco" {
+                            eco = !eco;
+                            overlay.set_eco(eco);
+                            ev.emit("eco", json!({ "on": eco }));
                         }
-                        // Shown, or kept up a while longer after the heart.
+                        // Shown, or kept up a while longer after the heart or the leaf.
                         bar_until = Some(Instant::now() + Duration::from_secs_f64(args.bar_seconds + FADE_SECONDS));
                     }
                 }
@@ -441,6 +481,27 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
             } else if !line.is_empty() && line != "eof" {
                 ev.emit("error", json!({ "message": format!("unknown command: {line}") }));
             }
+        }
+
+        // ---- Eco mode: switch the performance values in place, keeping the preset running
+        if args.performance(eco) != perf {
+            perf = args.performance(eco);
+            frame_budget = budget(&perf);
+            next_frame = Instant::now();
+            pm.set_fps(perf.fps as i32);
+            pm.set_mesh_size(perf.mesh.0, perf.mesh.1);
+            rsize = render_size(drawable, perf.scale);
+            pm.set_window_size(rsize.0, rsize.1);
+            if let Some(t) = target.take() {
+                t.delete(&gl);
+            }
+            if perf.scale < 0.999 {
+                target = Some(ScaledTarget::new(&gl, rsize.0 as i32, rsize.1 as i32)?);
+            }
+            timings.restart();
+            ev.emit("performance", json!({
+                "eco": eco, "fps": perf.fps, "mesh": [perf.mesh.0, perf.mesh.1], "render_size": [rsize.0, rsize.1],
+            }));
         }
 
         // ---- pause state: hidden, or unfocused with a single display

@@ -214,6 +214,16 @@ impl ProjectM {
         unsafe { sys::projectm_set_frame_time(self.handle, seconds) };
     }
 
+    /// Changes the per-vertex mesh size; takes effect from the next frame.
+    pub fn set_mesh_size(&mut self, width: usize, height: usize) {
+        unsafe { sys::projectm_set_mesh_size(self.handle, width, height) };
+    }
+
+    /// Changes the frame rate the preset's animation expects.
+    pub fn set_fps(&mut self, fps: i32) {
+        unsafe { sys::projectm_set_fps(self.handle, fps) };
+    }
+
     pub fn set_window_size(&mut self, width: usize, height: usize) {
         unsafe { sys::projectm_set_window_size(self.handle, width, height) };
     }

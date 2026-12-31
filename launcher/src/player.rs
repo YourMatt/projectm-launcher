@@ -3,7 +3,8 @@
 //! The player is its own program (`projectm-player`), full screen with live audio. It takes
 //! commands on its standard input; `load <path>` changes the preset without restarting it, and
 //! `title` and `favorite` set what its controls show. It reports on its standard output, one JSON
-//! event per line; the heart in its controls is reported as a `favorite` event.
+//! event per line; the heart in its controls is reported as a `favorite` event, and the Eco mode
+//! leaf as an `eco` event.
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
@@ -42,6 +43,13 @@ thread_local! {
     static RUNNING: RefCell<Option<Running>> = const { RefCell::new(None) };
     static ON_STOPPED: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
     static ON_FAVORITE: RefCell<Option<Box<dyn Fn(bool)>>> = const { RefCell::new(None) };
+    static ON_ECO: RefCell<Option<Box<dyn Fn(bool)>>> = const { RefCell::new(None) };
+}
+
+/// Calls `f` when the leaf in the player's controls is tapped, with whether Eco mode is now on.
+/// Replaces any earlier one.
+pub fn connect_eco(f: impl Fn(bool) + 'static) {
+    ON_ECO.set(Some(Box::new(f)));
 }
 
 /// Calls `f` when the heart in the player's controls is tapped, with whether the preset is now a
@@ -106,6 +114,9 @@ pub fn play(
     if favorite {
         args.push("--favorite".into());
     }
+    if settings.eco_mode {
+        args.push("--eco".into());
+    }
     let mut add = |name: &str, value: OsString| {
         args.push(name.into());
         args.push(value);
@@ -113,6 +124,9 @@ pub fn play(
     add("--fps", settings.fps.to_string().into());
     add("--mesh", format!("{}x{}", settings.mesh.0, settings.mesh.1).into());
     add("--scale", settings.render_scale.to_string().into());
+    add("--eco-fps", settings.eco.fps.to_string().into());
+    add("--eco-mesh", format!("{}x{}", settings.eco.mesh.0, settings.eco.mesh.1).into());
+    add("--eco-scale", settings.eco.render_scale.to_string().into());
     add("--textures", settings.presets_folder.clone().into());
     add("--display", screen.display().to_string().into());
     add("--ui-scale", format!("{ui_scale:.2}").into());
@@ -177,10 +191,17 @@ fn read_events(stdout: gio::InputStream) {
     let lines = gio::DataInputStream::new(&stdout);
     glib::spawn_future_local(async move {
         while let Ok(Some(line)) = lines.read_line_utf8_future(glib::Priority::DEFAULT).await {
-            if let Some(favorite) = favorite_event(&line) {
+            if let Some(favorite) = toggle_event(&line, "favorite") {
                 ON_FAVORITE.with_borrow(|f| {
                     if let Some(f) = f {
                         f(favorite);
+                    }
+                });
+            }
+            if let Some(eco) = toggle_event(&line, "eco") {
+                ON_ECO.with_borrow(|f| {
+                    if let Some(f) = f {
+                        f(eco);
                     }
                 });
             }
@@ -188,10 +209,10 @@ fn read_events(stdout: gio::InputStream) {
     });
 }
 
-/// Whether the preset is now a favorite, if `line` reports the heart being tapped.
-fn favorite_event(line: &str) -> Option<bool> {
+/// Whether the heart (`favorite`) or the leaf (`eco`) is now on, if `line` reports it being tapped.
+fn toggle_event(line: &str, name: &str) -> Option<bool> {
     let event: serde_json::Value = serde_json::from_str(line).ok()?;
-    (event["event"] == "favorite").then(|| event["on"].as_bool())?
+    (event["event"] == name).then(|| event["on"].as_bool())?
 }
 
 fn send(stdin: &gio::OutputStream, command: &str) -> Result<(), glib::Error> {
@@ -219,10 +240,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_the_hearts_events() {
-        assert_eq!(favorite_event(r#"{"event":"favorite","on":true,"t":3.2}"#), Some(true));
-        assert_eq!(favorite_event(r#"{"event":"favorite","on":false,"t":3.2}"#), Some(false));
-        assert_eq!(favorite_event(r#"{"event":"tap","action":"favorite","t":3.2}"#), None);
-        assert_eq!(favorite_event("not json"), None);
+    fn reads_the_heart_and_leaf_events() {
+        assert_eq!(toggle_event(r#"{"event":"favorite","on":true,"t":3.2}"#, "favorite"), Some(true));
+        assert_eq!(toggle_event(r#"{"event":"favorite","on":false,"t":3.2}"#, "favorite"), Some(false));
+        assert_eq!(toggle_event(r#"{"event":"tap","action":"favorite","t":3.2}"#, "favorite"), None);
+        assert_eq!(toggle_event("not json", "favorite"), None);
+        assert_eq!(toggle_event(r#"{"event":"eco","on":true,"t":3.2}"#, "eco"), Some(true));
+        assert_eq!(toggle_event(r#"{"event":"eco","on":true,"t":3.2}"#, "favorite"), None);
     }
 }

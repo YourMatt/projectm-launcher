@@ -78,6 +78,26 @@ pub struct Settings {
     pub mesh: (u32, u32),
     /// Player render size relative to the screen, above 0 and up to 1.
     pub render_scale: f64,
+    /// Whether the player uses [`Settings::eco`] instead, as last chosen with its leaf.
+    pub eco_mode: bool,
+    /// Lighter values for Eco mode, chosen separately.
+    pub eco: Performance,
+}
+
+/// How the player renders in Eco mode.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Performance {
+    pub fps: u32,
+    pub mesh: (u32, u32),
+    /// Render size relative to the screen, above 0 and up to 1.
+    pub render_scale: f64,
+}
+
+impl Settings {
+    /// What the player uses now: the Eco values while Eco mode is on.
+    pub fn performance(&self) -> Performance {
+        if self.eco_mode { self.eco } else { Performance { fps: self.fps, mesh: self.mesh, render_scale: self.render_scale } }
+    }
 }
 
 /// How demanding a preset is for a chosen frame rate.

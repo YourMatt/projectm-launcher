@@ -910,6 +910,15 @@ impl Browser {
             }
         });
         let this = self.this.clone();
+        player::connect_eco(move |on| {
+            if let Some(this) = this.upgrade() {
+                this.settings.borrow_mut().eco_mode = on;
+                if let Err(e) = this.inventory.borrow_mut().set_eco_mode(on) {
+                    eprintln!("projectm-launcher: Eco mode can’t be saved: {e}");
+                }
+            }
+        });
+        let this = self.this.clone();
         player::connect_favorite(move |favorite| {
             let Some(this) = this.upgrade() else { return };
             let item = this.now_playing.borrow().clone();
