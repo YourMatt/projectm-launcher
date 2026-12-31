@@ -105,7 +105,7 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
             - Each as low, medium or high compared with the calibration presets (more than half a standard deviation below or above their average), e.g. "Color change low · motion high".
     - Include a "Start preset" button. If an external screen is attached, also include a control that allows start on current screen, remote screen, or both.
       - Starting closes the pane and records the launch for Recents. If the player is already open on the same screen, it switches to the preset (F2).
-      - The control appears and disappears as screens are attached and removed. "Both" is shown but disabled until the player can show on two screens at once (F9).
+      - The control appears and disappears as screens are attached and removed. "Both" is shown but disabled until the player can show on two screens at once (F11).
     - Closes with the x button, a tap on the dim around the modal, or Escape.
 - Footer
   - At the far left, an icon button that randomizes the results. When pressed, the current results view is reset with a new random order for the given search or filter, Favorites or Recents included. It scrolls to the top and resets to the default number of rows of results.
@@ -139,13 +139,14 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
   - **Microphone:** which one, when more than one is connected.
   - **Microphone gain:** a slider that sets how much the microphone's sound is amplified for the visualization.
   - **Level meter:** next to the slider, showing live how loud the sound the microphone is picking up is, with the gain applied, so the user can set the slider while talking or playing music near the device.
-- **Preview audio:** the audio clip that drives every preview clip, thumbnail and intensity score (F4, F6). Default: the default track bundled with the app. The user can choose their own clip instead, through a file picker. Changing it makes existing previews out of date (see Preview audio in the implementation notes).
+  - **Background noise** (**Decided 2026-12-30**): fans and other steady sounds the microphone picks up are taken out before the visualization hears them. The user teaches it with **Learn**, listening to the room for 5 seconds in a quiet moment. Learned and saved per microphone, like the gain. See Background noise in the implementation notes.
+- **Preview audio:** the audio clip that drives every preview clip, thumbnail and intensity score (F4, F8). Default: the default track bundled with the app. The user can choose their own clip instead, through a file picker. Changing it makes existing previews out of date (see Preview audio in the implementation notes).
 - **Preview size:** width and height of preview clips and thumbnails. Default: 600×400 (3:2). The user can set any size from 50 to 3,600 px per side, including a different aspect ratio, with a live estimate of the inventory's time and disk space. Changing it makes existing previews out of date (see Preview size in the implementation notes).
 - **Performance:** FPS, mesh size, render scale (render below screen resolution and scale up; e.g. 0.5 keeps the heaviest tested preset at 30 fps).
 - **Eco mode performance** (**Decided 2026-12-29**): a second, independent set of the same three values, which the player uses while Eco mode is on (the leaf in its controls, F2). Defaults: 20 fps, mesh 32×24, render scale 50%. Its render scale can also go down to 25%.
   - The performance levels in the filters (F5) follow the normal frame rate, not Eco mode's.
   - Whether Eco mode is on is saved with the settings, but changed only from the player.
-- **Display:** which screen the player uses (F9, later). Chosen next to Start preset in the details pane when an external screen is attached, not in preferences.
+- **Display:** which screen the player uses (F11, later). Chosen next to Start preset in the details pane when an external screen is attached, not in preferences.
 - The launcher owns these values and passes them to the player at every launch.
 - **Decided 2026-12-19:** settings are saved in the inventory database, so everything the launcher keeps is in one file. Microphone gain is saved per microphone.
 - **Cleanup:** shown in preferences only when there are inactive presets (presets no longer found in the presets folder). It lists how many inactive presets there are and how much disk space removing them would free, then removes them after confirmation.
@@ -169,21 +170,45 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
 - Stores average and 95th-percentile values, plus an estimated maximum frame rate.
 - Derives a **light / medium / heavy / extreme** tag from the estimated maximum frame rate and the chosen FPS. **Decided 2026-12-19:** light reaches the chosen FPS, medium reaches at least two thirds of it, heavy is anything slower. At 30 FPS: light 30 and up, medium 20–30, heavy under 20, which splits the 300-preset test 53% / 34% / 12%. **Decided 2026-12-29:** heavy is split at a third of the chosen FPS: heavy reaches at least that, extreme is slower (at 30 FPS, heavy 10–20 and extreme under 10). Light also needs the average GPU time under 60% of each frame's time (20 ms at 30 FPS); a preset fast enough for light whose GPU is busier, or whose GPU time wasn't measured, is medium. Medium, heavy and extreme go by frame rate alone. **Decided 2026-12-20:** the cutoffs apply to sustained (warm) performance, as after minutes of playing, when the power cap (see Measurements so far) holds the CPU at about 800 MHz. The 201 test presets measured like that split 47% / 38% / 15%. The tag is worked out when shown, not stored, so it follows the FPS setting.
 
-### F6 — Intensity ("chaos") score
+### F6 — Sound reactivity (planned)
+
+- **Purpose:** a filter for how much a preset reacts to sound, and to what. Some react obviously; some ignore the sound entirely.
+- **How it's found:** by rendering, not by reading the preset. The renderer gives exactly the same frames for the same input (its clock and randomness are fixed), so rendering a preset with the preview audio and again in silence, and comparing the two frame by frame, isolates what the sound does. Reading the file alone was wrong for 7 of 29 test presets (see Measurements so far).
+- **What can be recorded:**
+  - **Reactivity score:** how much the picture differs with sound and without. It falls into groups: doesn't react, subtle, clear, strong. Cut-offs are provisional (about 0, 1–15, 15–60 and 60 and up, as the mean difference on a 0–255 scale at 192×128) and to be tuned against the user's judgement.
+  - **Still without sound:** the preset doesn't move at all in silence and only comes alive with music.
+  - **Shows nothing:** no movement and no reaction at all, a blank render. Could feed broken-preset detection (F9).
+  - **Bass or treble:** the immediate response to a single burst of low rumble (below 250 Hz) and of high hiss (8–11 kHz) after silence, measured before the feedback image smears it. Only clear cases are labeled: bass, treble, or both; the rest stay unlabeled. Presets that react through a drawn waveform (F7) can lean towards treble for the wrong reason, since hiss draws a busier line; repeating the bursts with the waves switched off would correct that, at two more passes.
+  - **Beat:** whether the picture changes in step with repeated bursts. Some presets clearly do; provisional.
+  - **From the preset's code, as supporting facts:** which sound inputs it uses (`bass`, `mid`, `treb`, their averaged `_att` forms, `vol`), and whether it compares an instant level with its average (`bass > bass_att`), the usual way presets fake a beat.
+- **projectM's bands:** bass, mids and treble are the first three sixths of the spectrum: about 0–3.7 kHz, 3.7–7.3 kHz and 7.3–11 kHz. "Bass" therefore includes most voices and instruments. Each band is read relative to its own running average, so a preset responds to change in a band, not its absolute level.
+- **Not recorded:** the type of movement (spinning, zooming, drifting). **Decided 2026-12-30:** too subjective; a preset measured as steadily spinning didn't read as spinny to the user.
+- **Cost:** estimated at about 4 s per preset if built into the renderer (one start-up, short passes, reusing the preview render for the music pass): roughly 15 extra hours for the default folder. To be timed on the warm, power-capped tablet. Could run as a separate step after the previews, filling in later.
+
+### F7 — Waveform shape detection (planned)
+
+- **Whether the sound's waveform is drawn:** measured by rendering the preset again with every wave switched off (the built-in wave's opacity set to 0, also at the end of its per-frame code, and every custom wave disabled) and seeing how much of its reaction to sound disappears. Three outcomes: reacts only through a drawn waveform, partly, or not at all. This is more accurate than the file: a preset can have custom waves that draw shapes ignoring the sound.
+- **Shape, from the preset file:**
+  - **Built-in wave mode** (`nWaveMode`), in the default folder: 0 circle (3,897 presets), 1 spiral-like scope of left against right (1,049), 2 and 3 blob or scattered scope (3,097), 4 horizontal line (556), 5 exploding scope (1,036), 6 single angled line (1,073), 7 double line, left and right (3,259), 8 rare (16). The descriptions follow MilkDrop's standard modes and haven't been checked by rendering each.
+  - **Whether the built-in wave is visible:** its opacity (`fWaveAlpha`) and whether the per-frame code sets it (`wave_a`). Roughly half the presets hide it.
+  - **Drawn as dots, or added on top** (`bWaveDots`, `bAdditiveWaves`).
+  - **Custom waves:** how many (5,444 presets have at least one), and whether each draws the waveform or the frequency spectrum (`bSpectrum`; 2,550 presets have a spectrum wave). A custom wave's path is computed in its own code, so its shape is recorded only as "custom".
+
+### F8 — Intensity ("chaos") score
 
 - Analyzes each preview clip and scores how calm or overstimulating it is.
 - Combines several measures, not only average-color change (see implementation notes).
 - Separate **flashing warning** for presets with rapid brightness flashes. Calibrated: 2 or more flashes per second.
 - Weights are calibrated against the user's own mellow / medium / intense ratings. Calibrated 2026-12-16: color change plus motion, equally weighted, in three bands (mellow, medium, intense).
 
-### F7 — Broken-preset detection
+### F9 — Broken-preset detection
 
 - Flags presets whose shaders fail to compile on this GPU (they render a simplified fallback), or whose preset code has errors.
 - With libprojectM 4, detected through the library's "preset failed" callback and its error messages. Most of version 3's shader failures don't occur with version 4 (see comparison).
 - Flags presets that render black or nearly black throughout the clip: the brightest frame averages below 1 on the 0–255 scale. In the 300-preset test, black clips peaked at 0.0 and the darkest real preset at 2.8.
 - Broken presets are hidden by default, with a toggle to show them.
 
-### F8 — Onboarding
+### F10 — Onboarding
 
 - Runs on first launch, before the initial inventory starts.
 - A single **setup screen** (see Onboarding screens in the implementation notes) with:
@@ -199,7 +224,7 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
 - The progress screen shows overall progress (presets done, expected completion, disk used), the preset **now rendering** with its newest thumbnail and its steps (preview clip, thumbnail, performance profile, intensity score), and a filmstrip of **completed renders** playing their clips, newest first.
 - During the inventory, a progress meter is displayed, which shows current progress and the expected ETA. This is displayed as a specific date and time, up to the minute in granularity (not to the second). The date should be formatted similar to "Thursday at 7:11am" if more than 2 days away. If tomorrow, state "Tomorrow at 7:11am". If same day, then "7:11am".
 
-### F9 — Display selection (planned, later)
+### F11 — Display selection (planned, later)
 
 - First version: single screen; the visualization plays within the app.
 - Later: a choice of main screen, second screen, or both, next to Start preset in the details pane when an external screen is attached.
@@ -217,11 +242,11 @@ A desktop launcher for the projectM music visualizer on a Surface tablet running
 - **Reach:** the tablet is mounted so the top of the screen is easier to reach than the bottom. Put controls in the header bar or near the top of each view and dialog, in both orientations. Avoid bottom bars and bottom sheets.
 - Preset browser: a custom grid widget, since the **Load more** link has to sit below the results. Results show 20 rows at a time, and thumbnails are loaded only for tiles near the view and released far from it, which matters with about 14,000 presets.
 - Preview clips: decoded by an ffmpeg child process into textures, in the browser and the progress screen's filmstrip. `GtkMediaFile` isn't used: with GTK 4.24, releasing one breaks the window's OpenGL context so that it stops redrawing.
-- **Preferences:** a full screen, not a dialog, in sections: Preset library (presets folder, inactive presets), Preview rendering (preview audio, preview size), Audio input (microphone, microphone gain with level meter), Performance (frame rate, mesh size, render scale) and Eco mode performance (the same three, for Eco mode). The audio source stays in the browser header and the display choice next to Start preset, so neither is repeated here.
+- **Preferences:** a full screen, not a dialog, in sections: Preset library (presets folder, inactive presets), Preview rendering (preview audio, preview size), Audio input (microphone, microphone gain with level meter, background noise), Performance (frame rate, mesh size, render scale) and Eco mode performance (the same three, for Eco mode). The audio source stays in the browser header and the display choice next to Start preset, so neither is repeated here.
   - **Built** 2026-12-29 as a page of the browser screen: it takes the place of the results and the footer, and the header stays, so the search and filters work as before.
   - **Values:** preview size 50–3,600 px per side (as in onboarding, with Reset), frame rate 10–60 fps, mesh 8–256 per side, render scale 50%, 75% or 100%, and for Eco mode also 25% (a saved value between those is kept until another is chosen). An invalid value is marked and turns Save off, as do a folder without presets, a preview audio still being checked, and previews that wouldn't fit on the drive.
   - **Inactive presets** are removed straight away after their own confirmation, not on Save.
-  - **Changes that need the inventory:** the presets folder, the preview audio and the preview size. Save first asks "Rebuild previews?", with the time and space it takes (Keep editing / Save and rebuild). Continuing saves, starts an inventory run and opens the progress screen, as at the end of onboarding. Other changes are saved and the browser comes back; a new frame rate updates the performance levels, and a new gain reaches an open player.
+  - **Changes that need the inventory:** the presets folder, the preview audio and the preview size. Save first asks "Rebuild previews?", with the time and space it takes (Keep editing / Save and rebuild). Continuing saves, starts an inventory run and opens the progress screen, as at the end of onboarding. Other changes are saved and the browser comes back; a new frame rate updates the performance levels, and a new gain or background noise reaches an open player.
   - **Mesh size and profiles:** **Decided 2026-12-29:** a new mesh size doesn't measure the performance profiles again, though they were measured with the old one. Saving it never starts an inventory.
 - **Preferences header:** the standard header (logo and app name, then the search field), with **Cancel** and **Save** on the right in place of the sound input switch and preferences button. No footer, following the reach rule above. Nothing takes effect until Save. Cancel goes back to the browser without saving and without asking. The search field works as it does in the browser; searching or filtering from it counts as Cancel and goes back to the browser's results.
 - **Cleanup in preferences:** an "Inactive presets" row in the Preset library section, visible only when there are inactive presets. It shows e.g. "312 inactive presets · 128 MB" and a **Remove** button. A confirmation dialog follows (floating, buttons at the top). Removing deletes their clips, thumbnails and database records.
@@ -263,7 +288,7 @@ Background only: since the own player was chosen (2026-12-16), the launcher no l
 | **Option** | **Result** | **Cost** |
 |---|---|---|
 | Option 1: keep driving projectM-pulseaudio | About a minute of idle screen at launch, then the preset restarts every minute | No extra program |
-| **Option 2: launcher's own player (chosen)** | Loads one preset directly and locks it: no idle screen, no timer, no reloads; fast start; can choose a display (F9) | New program: the existing background renderer plus a window and live audio input (e.g. SDL2). Pause and screen-awake helpers updated to recognize it. projectM-pulseaudio's extras (preset editor, playlist panel) not available |
+| **Option 2: launcher's own player (chosen)** | Loads one preset directly and locks it: no idle screen, no timer, no reloads; fast start; can choose a display (F11) | New program: the existing background renderer plus a window and live audio input (e.g. SDL2). Pause and screen-awake helpers updated to recognize it. projectM-pulseaudio's extras (preset editor, playlist panel) not available |
 | Option 3: libprojectM 4 and its SDL player, built from source | May support a fixed preset; not chosen as a player, but the launcher's own player uses libprojectM 4 (see libprojectM version) | Not packaged in Debian; built and updated by hand |
 
 - First version: single screen, with the visualization playing within the app itself.
@@ -288,15 +313,15 @@ Background only: since the own player was chosen (2026-12-16), the launcher no l
 
 - **Child process of the launcher,** so a preset that crashes it can't take down the launcher.
 - **Exactly one preset:** loads the chosen preset directly, with the preset lock on, hard cuts off and no timed switching. No idle screen, no preset-folder scan.
-- **Window:** SDL2, OpenGL 3.3, full screen and HiDPI, Wayland app ID `projectm-player`. Debian's SDL2 is the compatibility layer on top of SDL3, which picks X11 (XWayland) by default; the player asks for Wayland first. Under XWayland it rendered at half resolution and only about 1 fps. SDL can also open full screen on a chosen display (`--display`), which F9 needs.
+- **Window:** SDL2, OpenGL 3.3, full screen and HiDPI, Wayland app ID `projectm-player`. Debian's SDL2 is the compatibility layer on top of SDL3, which picks X11 (XWayland) by default; the player asks for Wayland first. Under XWayland it rendered at half resolution and only about 1 fps. SDL can also open full screen on a chosen display (`--display`), which F11 needs.
 - Not embedded in the launcher's own window: that would mean loading libprojectM inside the launcher and losing crash isolation.
-- **Live audio:** captures from the chosen PulseAudio source (`--source`; a microphone or a sink's `.monitor`; default source if omitted) on its own thread, through the simple libpulse API. Microphone gain: `--gain <dB>` at start and a `gain <dB>` command while running, applied to the samples before projectM (see Audio source and microphone gain). It requests 512-frame (\~12 ms) chunks itself, so the PipeWire latency rule that projectM-pulseaudio needed isn't required.
+- **Live audio:** captures from the chosen PulseAudio source (`--source`; a microphone or a sink's `.monitor`; default source if omitted) on its own thread, through the simple libpulse API. Microphone gain: `--gain <dB>` at start and a `gain <dB>` command while running, applied to the samples before projectM (see Audio source and microphone gain). Background noise: `--noise <hex>` at start and a `noise <hex>|off` command while running, taken out of the samples before the gain (see Background noise). It requests 512-frame (\~12 ms) chunks itself, so the PipeWire latency rule that projectM-pulseaudio needed isn't required.
 - Runs on the real clock; the virtual clock is only for the renderer.
 - **Settings at start, as arguments:** preset, audio source, FPS, mesh size, render scale, the Eco mode values (`--eco-fps`, `--eco-mesh`, `--eco-scale`) and whether it starts in Eco mode (`--eco`), display, UI scale. No config files.
 - **Eco mode** switches frame rate, mesh size and render scale while the preset runs: projectM takes a new frame rate and mesh size, and the offscreen buffer is remade for the new render scale. Changes to either set saved in preferences reach the player at its next start, like the other performance values.
 - **Render scale** (`--scale`): renders below screen resolution into an offscreen buffer and scales it up, as a performance setting (F3).
-- **Commands on standard input:** `load <path>` switches preset without restarting; `title <name>` and `favorite on|off` set what the controls show; `gain <dB>` sets the microphone gain; `quit` closes. A failed `load` keeps the previous preset; if the initial preset fails, the player closes (exit code 3).
-- **Events on standard output** (JSON, one per line) for the launcher: started, first\_frame, preset\_loaded / preset\_failed, stats every 5 s (fps, frame interval, CPU and GPU time per frame, audio level, switch requests), paused / resumed, inhibit, window, tap, favorite and eco (the heart or leaf tapped, with whether it's now on), performance (the values in use after Eco mode changes), closed (with the reason).
+- **Commands on standard input:** `load <path>` switches preset without restarting; `title <name>` and `favorite on|off` set what the controls show; `gain <dB>` sets the microphone gain; `noise <hex>|off` sets or stops the background noise taken out; `quit` closes. A failed `load` keeps the previous preset; if the initial preset fails, the player closes (exit code 3).
+- **Events on standard output** (JSON, one per line) for the launcher: started (with whether background noise is taken out), first\_frame, preset\_loaded / preset\_failed, stats every 5 s (fps, frame interval, CPU and GPU time per frame, audio level, switch requests), paused / resumed, inhibit, window, tap, favorite and eco (the heart or leaf tapped, with whether it's now on), performance (the values in use after Eco mode changes), closed (with the reason).
 - **Controls:** drawn by the player over projectM's frame, as described in F2 (per the Reach rule). Esc or Q closes the player when a keyboard is attached.
 - **UI scale:** SDL reports the window size in pixels here, so the HiDPI factor can't be derived from it. The player estimates it from the display's DPI (192 DPI → 2×); the launcher should pass its exact GTK scale factor (`--ui-scale`).
 - **Pause and screen-awake handled by the player itself** (replacing the projectM-pulseaudio helpers, which don't match the player): it stops rendering while its window is hidden or unfocused (unless a second display is connected) and holds the GNOME session idle inhibitor only while rendering on AC power. SDL's own screensaver blocking is turned off.
@@ -344,7 +369,25 @@ Background only: since the own player was chosen (2026-12-16), the launcher no l
 - System audio has no gain slider: its level follows what's playing and the device's volume.
 - **Default for this device:** the built-in microphone currently runs hot (see Player test results), so its gain likely needs to start below 0 dB; the meter makes this easy to set during onboarding or later in preferences.
 
-### Preview audio (F3, F4, F8)
+### Background noise (F3)
+
+- **Why it's needed:** projectM measures bass, mid and treble against their own long-term average, not against silence. Steady noise such as a fan therefore doesn't read as quiet: its small random wobbles make presets twitch as if music were faint. True silence reads as calm (projectM treats a near-zero average as neutral), so the aim is to turn noise-only moments into silence, not just make them quieter.
+- **Learn:** a row in the Audio input card of preferences, below the gain. Learn listens to the selected microphone for 5 seconds (the button reads Listening and the text counts down: "Listening… keep the room quiet, with no music playing."). Save is unavailable meanwhile. The help text then ends "Learned today at 9:41pm." (or yesterday, a date). Learned noise is saved on Save, like the gain, and Cancel drops it.
+  - If something stood out from the steady noise for more than 10% of the 5 seconds (music, talking, a door), nothing is kept: "Other sounds were heard, such as music or talking. Try again in a quiet moment." Measured: quiet room 0.2%, room with a few sounds 11%, music 33%. Loudness alone can't decide this: this tablet's microphone hears its quiet room above full scale.
+  - The level meter takes the learned noise out too, so the user sees what the visualization will hear.
+  - **Forget** sits left of Learn while the selected microphone has noise learned, in the destructive style of Remove…. It clears the learned noise and the help text loses its "Learned …" ending; the row is deleted from storage on Save, and Cancel brings the noise back. No confirmation is asked, since learning again takes 5 seconds. Forget is unavailable while listening. Learn and Forget are each 100 px wide, so Listening fits with room on both sides. The listening, not-quiet and nothing-learned states are drawn beside the Preferences board in Figma.
+- **How it's taken out** (`crates/noise`, used by the player and the launcher's meter):
+  - **Spectral subtraction:** the noise is each of 513 frequency bins' average magnitude (1,024-sample frames, 50% overlap, sine window). Each bin keeps `max(1 − 1.5 × noise / level, 3%)` of itself, smoothed so gains rise at once and fall gradually. Delay: 512 samples (\~12 ms at 44.1 kHz).
+  - **Gate:** the output is fully silent unless the sound stands out from the noise: more than 8% of the bins above 86 Hz over 3× their noise, or any one bin over 10× (a single clear note), for two frames in a row. It stays open 0.25 s after. Judged bin by bin, not on the total level, because this tablet's microphone hears strong rumble and drift below 50 Hz that music hardly changes; a total-level gate stayed shut through music.
+  - **Following the noise:** the learned noise is only the starting point. The tablet's own fan speeds up while a preset plays: measured through the microphone, everything above 1 kHz rose 10–25 dB over about 25 s and kept shifting after. So each bin's noise is the larger of the average heard while nothing stands out (\~0.4 s) and 1.5× the lowest its smoothed level has been over the last \~2 s (so it can rise past what stands out; music seldom holds every bin up that long). Frames far quieter than the learned noise (a microphone starting or glitching) are left out.
+- **Stored** per microphone in `microphone_noise` (source, profile as 513 little-endian 32-bit floats, learned at), and passed to the player as hex (`--noise`, or a `noise` command for an open player after Save). System audio never uses it.
+- **Tested with the real microphone** (2026-12-30), noise learned at idle, player running a preset:
+  - Without noise removal projectM got the room's noise all the time (level 1.1–1.5). With it: silence once the fan had settled (from about 24 s); while the fan was speeding up, noise still came through about half the time.
+  - The default track played through the speakers while the fan was at full speed, only 2–5 dB above it, came through, and silence returned when it ended.
+  - The player's frame time was unchanged; the reducer runs on the audio thread.
+  - Synthetic tests: noise alone becomes silence; a tone over noise keeps 85–110% of its level; quieter music under strong low rumble still comes through; sounds during learning are noticed.
+
+### Preview audio (F3, F4, F10)
 
 - **Bundled default:** `assets/audio/default-preview.wav` in the repo, installed with the app (e.g. under `/usr/share/projectm-launcher/`). Always available, so the inventory can start even if the user skips choosing a clip.
 - **Choosing a clip:** a button that opens the standard GTK file picker, filtered to audio files (WAV, FLAC, MP3, Ogg and similar), next to the clip's name and a play button (played with `ffplay`) to hear it. Same pattern as choosing the presets folder.
@@ -353,7 +396,7 @@ Background only: since the own player was chosen (2026-12-16), the launcher no l
 - **Changing the audio later:** every preview clip, thumbnail and intensity score depends on it, so all become out of date. The launcher asks before re-rendering, with the time and disk estimate (see Preview size; about 14 hours for the default folder at 600×400, since cost profiles are kept), then opens the progress screen for the run (see Preferences). Old previews stay in the browser until each one is replaced. Keeping the default track avoids this entirely.
 - The database records which audio (by content hash) each preset's preview was rendered with, so out-of-date previews are found after an interruption or restart.
 
-### Preview size (F3, F4, F8)
+### Preview size (F3, F4, F10)
 
 - **Decided 2026-12-17:** previews default to 600×400 (3:2), and the user can set their own width and height, including a different aspect ratio, during onboarding and in preferences.
 - **One size for both outputs:** the clip and the thumbnail come from the same render, so they always share the size and aspect ratio.
@@ -379,7 +422,7 @@ Background only: since the own player was chosen (2026-12-16), the launcher no l
 - **Decided 2026-12-17:** the maximum is 3,600 px per side. Far more than previews need, but it leaves headroom for much faster machines and lets the user see how size affects time and storage at the extreme. A 5,000×5,000 test clip didn't play back properly, likely because most hardware video decoders stop at 4,096 px.
 - **Large sizes look thinner, not sharper:** presets draw their lines and dots a fixed number of pixels wide, so at 1,920 px and up lines get thinner relative to the frame and the image looks dimmer when shown at grid size.
 
-### Onboarding screens (F8)
+### Onboarding screens (F10)
 
 Two screens, mocked up in the design file as **Onboarding** (setup) and **Onboarding - Progress**.
 
@@ -399,7 +442,7 @@ Two screens, mocked up in the design file as **Onboarding** (setup) and **Onboar
 
 **Progress screen**
 
-- **Progress card:** presets done out of the total, percent, average seconds per preset, **expected completion** (format in F8) with the time left, disk used so far out of the estimate, a progress bar, and the start time. The total updates if presets are added to the folder during the run.
+- **Progress card:** presets done out of the total, percent, average seconds per preset, **expected completion** (format in F10) with the time left, disk used so far out of the estimate, a progress bar, and the start time. The total updates if presets are added to the folder during the run.
 - **Expected completion:** time left = presets left × the average time of the last 50 presets, so heat and power limits are picked up. Measured times are used as soon as 5 presets are done; before that, the Preview size table is. Updated after every preset; the displayed time changes at most once a minute.
 - **Disk used:** the total size of clips and thumbnails written in this run; the estimate it is compared with is recalculated from the average file size so far.
 - **Now rendering card:** the heading has no subtext; just after the title, on its line, a counter shows the seconds the current preset has taken so far ("1s", "2s", …), and stops when it is done. Below: preset name and file, the newest thumbnail, and the preset's steps, each with a status (done, running, to do). Steps have no notes, except the performance profile, which shows the resolution it is measured at once it starts: "(at 2160 × 1440)". If a step fails, the reason shows on hovering over its name.
@@ -408,13 +451,13 @@ Two screens, mocked up in the design file as **Onboarding** (setup) and **Onboar
   1. **Thumbnail:** the frame at 5 s of the preview run. The renderer writes it as soon as it reaches that frame and says so on stdout, so it is shown while the clip is still rendering.
   2. **Preview clip:** the same renderer run, at the preview size.
   3. **Performance profile:** a second renderer run at the display resolution (F5).
-  4. **Intensity score:** computed by the launcher from the clip (F6).
+  4. **Intensity score:** computed by the launcher from the clip (F8).
 The launcher runs the steps itself, so it knows which one is active without extra output from the renderer.
 - **Completed renders card:** a horizontal filmstrip of finished presets, newest first, each tile playing its preview clip (muted, looping) with the preset name below. It **moves continuously** to the right: finished presets wait out of view and come in at the start as the strip moves on, so the newest is shown some seconds after it finishes, never with a jump. The speed is the distance still to go divided by about 16 s, and it changes gradually (over about 8 s), so it follows the pace of the inventory without visible speed changes; it slows to a stop when nothing is left to show. A tile that has moved off the right edge is **dropped** from the strip. The strip **can't be scrolled** by hand. Tiles slide in and out at the card's edges, and each clip is already playing when its tile appears.
   - **Only the visible tiles play** (3–4 at a time); the next tile's clip starts just before it comes into view. This is an exception to the browser's one-clip-at-a-time rule.
   - **To test:** whether playing 3–4 clips while the performance profile runs skews its CPU and GPU readings. If results differ by more than about 5% from a run with the screen hidden, the filmstrip pauses its clips during each profile step, or only the newest tile plays.
 - **Order:** presets are rendered in order of their path relative to the presets folder, so collections finish one after another.
-- **Failed presets** (load failure, crash, or timeout) count as done, are recorded as broken (F7), and still appear in the filmstrip. Filmstrip tiles have no tags or other overlays, so their status isn't shown there.
+- **Failed presets** (load failure, crash, or timeout) count as done, are recorded as broken (F9), and still appear in the filmstrip. Filmstrip tiles have no tags or other overlays, so their status isn't shown there.
 - **Timeout:** a renderer run that takes more than 10 times the expected time for its size (at least 60 s) is stopped and the preset recorded as broken, so one bad preset can't stall the run.
 - **Paused states:** the progress card shows **Paused** with the reason, and the expected completion is hidden until it resumes:
   - free space below 1 GB (see Preview size);
@@ -429,7 +472,7 @@ The launcher runs the steps itself, so it knows which one is active without extr
   - On confirm: the current render is stopped, the run's clips, thumbnails, profiles and intensity scores are deleted along with its database records, onboarding is reset to not started, and the launcher returns to the setup screen with the previous choices (folder, track, preview size) filled in.
   - Closing the launcher is not a cancel: it still resumes on the next start.
 
-### Presets folder, folder watching and onboarding (F3, F4, F8)
+### Presets folder, folder watching and onboarding (F3, F4, F10)
 
 - The **presets folder** is the only location setting. It drives the inventory, the browser and launching. The background renderer and the player both use the libprojectM library directly, so no projectM program path is needed.
 - **Choosing the folder:** a button that opens the standard GTK file picker, next to the path shown as text. Typing a path is possible but not required, since the device is often used without a keyboard.
@@ -448,7 +491,7 @@ The launcher runs the steps itself, so it knows which one is active without extr
 - **Onboarding estimate:** see Preview size. At the default 600×400, about 7.1 s and 0.97 MB per preset including the full-resolution profile: roughly 28 hours and 14 GB for the default folder. (The 300-preset test at 320×180 gave 6.4 s and 0.36 MB: 25 hours and 5 GB.)
 - If the inventory is interrupted, the next start resumes where it stopped instead of repeating onboarding.
 
-### Display selection (F9, planned)
+### Display selection (F11, planned)
 
 - Wayland apps can't position their windows, but they can ask the compositor to make a window fullscreen on a specific display. Phosh's compositor honors this: the external-display mirroring already set up on this device uses it (`wl-mirror --fullscreen-output`).
 - Possible because of the launcher's own player: projectM-pulseaudio (Qt5) has no setting to choose a display.
@@ -465,8 +508,8 @@ The launcher runs the steps itself, so it knows which one is active without extr
 - **Workspace:** `projectm-sys` (bindings generated from the installed headers), `projectm` (shared wrapper: one-preset configuration, preset events, library log capture; the player will reuse it), `renderer`.
 - **Run by the launcher as a child process, one per preset.** A preset that crashes the renderer can't take down the launcher; the launcher just records that preset as broken.
 - **Usage:** `--preset` and `--audio`, plus `--clip` (MP4) and `--thumb` (JPEG) for previews; without them it only profiles. `--size` (default 600×400), `--fps` (30), `--seconds` (10), `--thumb-at` (5 s).
-- **Output for the launcher:** one JSON summary on stdout: status, library error messages, CPU / GPU / frame time per frame (avg, p95, max; first second skipped), estimated fps, average and peak brightness (for F7's black-preset check), and preset switch requests (always 0 so far).
-- **Exit codes:** 0 rendered; 3 the preset failed to load (no clip is written); 1 other error. A shader that fails to compile still gives 0 with the error listed: the library falls back to a simplified rendering, which F7 flags as broken.
+- **Output for the launcher:** one JSON summary on stdout: status, library error messages, CPU / GPU / frame time per frame (avg, p95, max; first second skipped), estimated fps, average and peak brightness (for F9's black-preset check), and preset switch requests (always 0 so far).
+- **Exit codes:** 0 rendered; 3 the preset failed to load (no clip is written); 1 other error. A shader that fails to compile still gives 0 with the error listed: the library falls back to a simplified rendering, which F9 flags as broken.
 - Renders offscreen through EGL (surfaceless platform + pbuffer, OpenGL 3.3 core).
 - Reads the WAV directly at its own sample rate (any rate, mono or stereo) and feeds one video frame's worth per frame: 1,600 samples at 48 kHz and 30 fps.
 - **Repeatable clips:** animation time comes from `projectm_set_frame_time`. The renderer also replaces the C++ runtime's `system_clock::now()` and `random_device` for libprojectM (noise-texture seeds, per-preset random values), so the same preset and WAV give a frame-for-frame identical clip. Verified on all 7 test presets.
@@ -493,10 +536,10 @@ The launcher runs the steps itself, so it knows which one is active without extr
   - **previews:** the latest preview of each preset: the contents, preview audio and size it was rendered from, clip and thumbnail, broken reason, errors, brightness, intensity measures and score.
   - **profiles:** the latest cost profile of each preset: CPU, GPU and frame times, estimated maximum frame rate, power source, CPU and GPU clocks.
   - **runs:** start and finish of each inventory run. An unfinished run is resumed; onboarding is complete once a run has finished. A run canceled during onboarding is deleted with everything it produced.
-  - **settings** and **microphone\_gains:** the saved settings (F3).
+  - **settings**, **microphone\_gains** and **microphone\_noise:** the saved settings and each microphone's background noise (F3).
 - What is left to render is worked out by comparing each preset with what was recorded for it, so there is no separate queue to keep in step.
 
-### Intensity measures (F6)
+### Intensity measures (F8)
 
 Computed from each clip, scaled down to 160×90, first second skipped. With other preview sizes, clips are scaled to about the same number of pixels at their own aspect ratio (e.g. 146×98 for 3:2), so scores stay comparable. The calibration below used 16:9 clips at 320×180; it should be spot-checked on 600×400 clips.
 
@@ -529,7 +572,7 @@ The device owner rated 40 presets (picked to span the range of the measures, fro
 - **Flashing warning:** 2 or more whole-frame flashes per second. It caught 4 of the 5 flagged presets, with 2 extra warnings (one at 4 flashes/s that wasn't flagged). Applies to 9% of the 300. More cautious than the 3-per-second photosensitivity guideline, which would have caught only 2 of the 5.
 - **Missed:** `EoS + Phat - chasers 18 hallway` (bltc201) was rated 4 and flagged, but scored 2 with no measured flashes: a dark preset (brightness 15 of 255) whose small bright elements change little on average. One preset out of 40, so no extra measure for now.
 - **Quiet and loud parts scored separately added nothing:** the quiet-part measures predicted ratings as well as the whole clip, and the jump between parts didn't help. So one score per preset.
-- **Measures to compute and store:** color change, motion and flashes per second (score and warning), and brightness (black-clip check, F7). Detail and saturation are dropped.
+- **Measures to compute and store:** color change, motion and flashes per second (score and warning), and brightness (black-clip check, F9). Detail and saturation are dropped.
 - Only 2 presets were rated 5, so the intense end is the least certain; the boundaries can be refined later from the user's own ratings in the app.
 - Test files: `~/Videos/projectm-tests/rating/` (rating page, clip key), ratings in `~/Downloads/intensity-ratings.json`, measures in `inventory-300/intensity.jsonl` (`tools/intensity.py`).
 
@@ -550,6 +593,17 @@ Prototype results from November–December 2026 with libprojectM 3, 7 presets fr
 - Profiling should run on AC power and periodically re-measure a fixed reference preset, so results stay comparable across a long run.
 - **Power cap seen 2026-12-16:** on AC power and while charging, the tablet's firmware held the chip to about 7 W, with "PL1" as the reason, though the chip's own limit is 19 W. Under load the CPU stayed at 800 MHz and the GPU at 350 of 1,100 MHz, at only 62 °C, and frame rates roughly halved. It came and went within the hour. Profiling records CPU and GPU clocks with each measurement. Runs taken under the cap are kept: they show the sustained performance that the cost cutoffs are based on (F5, decided 2026-12-20).
 - Cost numbers measure libprojectM alone; the player adds window and compositor overhead. Use them to compare presets, not to predict absolute load.
+
+### Sound reactivity test, 29 presets (2026-12-30)
+
+- **Sample:** 24 random presets from the default folder, plus 5 whose code never uses the sound inputs. Each rendered at 192×128, 30 fps, 8 s, several times: silence, the default preview track, bursts of low rumble and of high hiss (silence until 2 s, then 0.2 s every second), and the track and silence again with every wave switched off.
+- **Repeatable:** two silent renders were identical for all 29, so one silent pass is enough.
+- **Reactivity:** 6 moved without reacting at all, 2 rendered nothing, 2 reacted subtly, the rest clearly or strongly. Reading the code was wrong for 7: five never use the sound inputs yet react strongly through their wave (Geiss - Bipolar 3, Bright Fiber Matrix 1, Octopus; Krash - Pulse; $$$ Royal - Mashup (20)), and two use them but rendered nothing.
+- **Still without sound:** 6 didn't move in silence at all (e.g. Krash - Pulse, Geiss - Octopus).
+- **Waveform:** 9 reacted only through a drawn waveform, 2 partly, the rest not at all. Tripgnosis - Firesticks has two custom waves but ignores sound, and was correctly measured as no waveform.
+- **Bass or treble:** clear in some (bass: Krash - Pulse, Geiss - Bipolar 3, Geiss - Octopus; treble: shifter + flexi - american pie artifactory, Geiss - Bright Fiber Matrix 1; both: suksma - crisco orgy), unreliable for waveform presets (Jim & Geiss - Bass Zoom Symmetry came out strongly treble).
+- **Movement:** global spin, zoom and drift could be measured (checked on synthetic images, reading about 40% high), but the results didn't match the user's impression and the idea was dropped (see F6).
+- **Time:** about 11 s per preset for six separate renders, each starting up and writing a video, with the tablet lightly loaded; about three times as long while Firefox and VS Code were busy.
 
 ### Inventory test, 300 presets (2026-12-16)
 
@@ -579,7 +633,7 @@ Prototype results from November–December 2026 with libprojectM 3, 7 presets fr
 - **Higher than the earlier estimates** (6–12 h, 5–6 GB), which came from 7 presets: the full-resolution profile pass takes more than half the time, and clips are larger than the 7 test presets suggested.
 - **The audio track in each clip is the same preview audio every time** (\~130 KB, 27% of an average clip). The browser can play the preview audio itself, in sync with the clip, so clips don't need it.
 - **Lower clip quality** (CRF 30) roughly halves the size again. Measured by re-encoding 20 sample clips; needs a visual check before deciding.
-- **Black clips (F7):**
+- **Black clips (F9):**
   - 2 are black in version 3 as well (dark presets with this audio).
   - 1 used a texture the renderer couldn't find; fixed (see below).
   - 1 (`AdamFX Enterz Tha Mash With Martin + stahlregen`) renders in version 3 but is black in version 4, for an unknown reason (not textures, not its shaders). Would be flagged broken and hidden.

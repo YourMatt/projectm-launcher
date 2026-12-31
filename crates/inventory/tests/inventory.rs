@@ -366,6 +366,21 @@ fn settings_start_at_the_defaults_and_are_kept() {
 }
 
 #[test]
+fn each_microphone_keeps_its_background_noise() {
+    let mut f = Fixture::new(&[]);
+    assert_eq!(f.inventory.microphone_noise("built-in").unwrap(), None);
+    f.inventory.set_microphone_noise("built-in", &[1, 2, 3], 1000).unwrap();
+    f.inventory.set_microphone_noise("built-in", &[4, 5], 2000).unwrap();
+    f.inventory.set_microphone_noise("usb", &[6], 3000).unwrap();
+    assert_eq!(f.inventory.microphone_noise("built-in").unwrap(), Some((vec![4, 5], 2000)));
+    assert_eq!(f.inventory.microphone_noise("usb").unwrap(), Some((vec![6], 3000)));
+    f.inventory.clear_microphone_noise("built-in").unwrap();
+    f.inventory.clear_microphone_noise("never-learned").unwrap();
+    assert_eq!(f.inventory.microphone_noise("built-in").unwrap(), None);
+    assert_eq!(f.inventory.microphone_noise("usb").unwrap(), Some((vec![6], 3000)));
+}
+
+#[test]
 fn each_microphone_keeps_its_gain() {
     let mut f = Fixture::new(&[]);
     f.inventory.set_microphone_gain("built-in", -5.0).unwrap();

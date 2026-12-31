@@ -9,6 +9,7 @@
 use gtk::prelude::*;
 use gtk::{gio, glib};
 use projectm_inventory::{AudioSource, Settings};
+use projectm_noise::Profile;
 use std::cell::RefCell;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -84,13 +85,15 @@ fn stopped() {
 /// Shows `preset` (a full path) on `screen`, with its `title` and whether it is a `favorite` in
 /// the controls. An open player on that screen switches to it; one on another screen is closed
 /// first. `ui_scale` sizes the player's touch controls like the launcher's. `gain_db` is applied to
-/// a microphone's sound; an open player keeps the gain it has (see [`set_gain`]).
+/// a microphone's sound, after `noise` is taken out of it; an open player keeps the gain and noise
+/// it has (see [`set_gain`] and [`set_noise`]).
 pub fn play(
     preset: &Path,
     title: &str,
     favorite: bool,
     settings: &Settings,
     gain_db: f64,
+    noise: Option<&Profile>,
     screen: Screen,
     ui_scale: f64,
 ) -> Result<(), glib::Error> {
@@ -137,6 +140,9 @@ pub fn play(
     if settings.audio_source == AudioSource::Microphone && gain_db != 0.0 {
         add("--gain", format!("{gain_db:.1}").into());
     }
+    if let Some(noise) = noise.filter(|_| settings.audio_source == AudioSource::Microphone) {
+        add("--noise", noise.to_hex().into());
+    }
     let args: Vec<&std::ffi::OsStr> = args.iter().map(OsString::as_os_str).collect();
     let process = gio::Subprocess::newv(&args, gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE)?;
     let stdin = process.stdin_pipe().expect("the player was started with a pipe for its input");
@@ -172,6 +178,18 @@ pub fn set_gain(gain_db: f64) {
             && let Err(e) = send(&running.stdin, &format!("gain {gain_db:.1}"))
         {
             eprintln!("projectm-launcher: the player’s gain can’t be changed: {e}");
+        }
+    });
+}
+
+/// Changes the background noise the open player takes out of a microphone's sound; `None` stops.
+pub fn set_noise(noise: Option<&Profile>) {
+    RUNNING.with_borrow(|running| {
+        if let Some(running) = running {
+            let command = noise.map_or("noise off".to_owned(), |noise| format!("noise {}", noise.to_hex()));
+            if let Err(e) = send(&running.stdin, &command) {
+                eprintln!("projectm-launcher: the player’s background noise can’t be changed: {e}");
+            }
         }
     });
 }

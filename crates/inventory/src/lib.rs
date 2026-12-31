@@ -27,6 +27,7 @@ use std::{fmt, fs, io};
 /// Schema changes, oldest first. Never edit one that has shipped; add another.
 const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_initial.sql"), include_str!("../migrations/002_shaders.sql"),
     include_str!("../migrations/003_eco.sql"),
+    include_str!("../migrations/004_noise.sql"),
 ];
 
 #[derive(Debug)]
@@ -226,6 +227,33 @@ impl Inventory {
              ON CONFLICT (source) DO UPDATE SET gain_db = excluded.gain_db",
             params![source, gain_db],
         )?;
+        Ok(())
+    }
+
+    /// The background noise learned for a microphone, by PulseAudio source name: its profile
+    /// (opaque bytes, see projectm-noise) and when it was learned, in milliseconds since the epoch.
+    pub fn microphone_noise(&self, source: &str) -> Result<Option<(Vec<u8>, i64)>> {
+        let noise = self.db.query_row(
+            "SELECT profile, learned_at FROM microphone_noise WHERE source = ?",
+            [source],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        );
+        Ok(noise.optional()?)
+    }
+
+    /// Saves the background noise learned for a microphone, replacing any earlier one.
+    pub fn set_microphone_noise(&mut self, source: &str, profile: &[u8], learned_at: i64) -> Result<()> {
+        self.db.execute(
+            "INSERT INTO microphone_noise (source, profile, learned_at) VALUES (?, ?, ?)
+             ON CONFLICT (source) DO UPDATE SET profile = excluded.profile, learned_at = excluded.learned_at",
+            params![source, profile, learned_at],
+        )?;
+        Ok(())
+    }
+
+    /// Forgets the background noise learned for a microphone.
+    pub fn clear_microphone_noise(&mut self, source: &str) -> Result<()> {
+        self.db.execute("DELETE FROM microphone_noise WHERE source = ?", [source])?;
         Ok(())
     }
 

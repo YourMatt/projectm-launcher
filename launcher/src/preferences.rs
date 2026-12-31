@@ -4,7 +4,7 @@
 
 use crate::audio;
 use crate::estimate::{self, Estimate, counted, thousands};
-use crate::microphones::{self, METER_FLOOR_DB, Meter, QUIET_DB};
+use crate::microphones::{self, LEARN_SECONDS, Learned, METER_FLOOR_DB, Meter, QUIET_DB};
 use crate::onboarding::{DEFAULT_SIZE, SIZE_RANGE, entry_value, even_size, field, round_up_to_even, setting, size_entry};
 use crate::scroller::scroller;
 use crate::storage::{data_dir, free_space};
@@ -12,6 +12,7 @@ use crate::widgets::{self, *};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use projectm_inventory::{Error, Inventory, Performance, Settings};
+use projectm_noise::Profile;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io;
@@ -36,6 +37,8 @@ const FOLDER_HINT: &str = "Browse and launch presets from this folder.";
 const AUDIO_HINT: &str = "Drives every preview. Shorter than 10 s loops.";
 const SIZE_HINT: &str = "50 to 3,600 px per side. Changing it re-renders every preview.";
 const GAIN_HINT: &str = "Saved for each microphone. Talk or play music nearby and keep the meter in Good.";
+const NOISE_HINT: &str =
+    "Fans and other steady sounds are taken out of the microphone. Learn them in a quiet moment, with no music playing.";
 const FPS_HINT: &str = "The player’s target. The performance levels in the filters follow it.";
 const MESH_HINT: &str = "Detail of each preset’s motion grid. Lower is faster.";
 const ECO_FPS_HINT: &str = "The player’s target while Eco mode is on.";
@@ -95,6 +98,10 @@ pub struct Preferences {
     gains: RefCell<HashMap<String, f64>>,
     meter: RefCell<Option<Meter>>,
     level_db: Cell<f64>,
+    /// Background noise learned on this page, by microphone, with when (ms since the epoch). `None`
+    /// is noise forgotten on this page.
+    learned: RefCell<HashMap<String, Option<(Profile, i64)>>>,
+    learning: Cell<bool>,
     meter_timer: RefCell<Option<glib::SourceId>>,
     syncing: Cell<bool>,
 
@@ -124,6 +131,9 @@ pub struct Preferences {
     microphone_choice: gtk::DropDown,
     gain_text: gtk::Label,
     gain: gtk::Scale,
+    noise_text: gtk::Label,
+    learn: gtk::Button,
+    forget: gtk::Button,
     level: gtk::DrawingArea,
     performance: PerformanceRows,
     eco: PerformanceRows,
@@ -185,6 +195,8 @@ impl Preferences {
             gains: RefCell::default(),
             meter: RefCell::default(),
             level_db: Cell::new(METER_FLOOR_DB),
+            learned: RefCell::default(),
+            learning: Cell::default(),
             meter_timer: RefCell::default(),
             syncing: Cell::default(),
             page: gtk::Box::new(gtk::Orientation::Vertical, 0).upcast(),
@@ -210,12 +222,16 @@ impl Preferences {
             microphone_choice: gtk::DropDown::from_strings(&["Default input"]),
             gain_text: text(GAIN_HINT, "card-text"),
             gain,
+            noise_text: text(NOISE_HINT, "card-text"),
+            learn: button("Learn", 100),
+            forget: button("Forget", 100),
             level: gtk::DrawingArea::builder().content_height(13).hexpand(true).css_classes(["level"]).build(),
             performance,
             eco,
             saved,
         });
         this.remove.add_css_class("destructive");
+        this.forget.add_css_class("destructive");
         this.folder_path.set_ellipsize(gtk::pango::EllipsizeMode::Start);
         this.audio_name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         this.microphone_choice.set_valign(gtk::Align::Center);
@@ -322,6 +338,8 @@ impl Preferences {
         gain.append(&self.level);
         gain.append(&ends);
         card.append(&setting("Microphone gain", &self.gain_text, 9, &[gain.upcast_ref()]));
+        card.append(&divider());
+        card.append(&setting("Background noise", &self.noise_text, 9, &[self.forget.upcast_ref(), self.learn.upcast_ref()]));
         content.append(&card);
 
         content.append(&self.performance.card(
@@ -377,6 +395,8 @@ impl Preferences {
         on(&self.remove, |this| this.confirm_remove());
         on(&self.choose_audio, |this| this.choose_audio_file());
         on(&self.play, |this| this.toggle_playing());
+        on(&self.learn, |this| this.learn_noise());
+        on(&self.forget, |this| this.forget_noise());
         on(&self.reset_size, |this| {
             this.width.set_text(&DEFAULT_SIZE.0.to_string());
             this.height.set_text(&DEFAULT_SIZE.1.to_string());
@@ -635,11 +655,107 @@ impl Preferences {
         self.syncing.set(true);
         self.gain.set_value(gain);
         self.syncing.set(false);
+        self.show_noise();
+    }
+
+    /// The chosen microphone's background noise, as learned on this page or saved before.
+    fn noise(&self) -> Option<(Profile, i64)> {
+        let key = microphones::gain_key(self.microphone.borrow().as_deref()).to_owned();
+        if let Some(learned) = self.learned.borrow().get(&key) {
+            return learned.clone();
+        }
+        let saved = self.inventory.borrow().microphone_noise(&key).ok().flatten()?;
+        Some((Profile::from_bytes(&saved.0)?, saved.1))
+    }
+
+    fn show_noise(&self) {
+        let learned = self.noise().and_then(|(_, at)| {
+            let now = glib::DateTime::now_local().ok()?;
+            let then = glib::DateTime::from_unix_local(at / 1000).ok()?;
+            estimate::moment(&now, &then)
+        });
+        let text = match learned {
+            Some(when) => format!("{NOISE_HINT} Learned {when}."),
+            None => NOISE_HINT.to_owned(),
+        };
+        say(&self.noise_text, &text, false);
+        self.show_forget();
+    }
+
+    /// Forget is offered while the chosen microphone has background noise learned.
+    fn show_forget(&self) {
+        self.forget.set_visible(self.noise().is_some());
+        self.forget.set_sensitive(!self.learning.get());
+    }
+
+    /// Forgets the chosen microphone's background noise. Kept only on Save.
+    fn forget_noise(&self) {
+        if self.learning.get() {
+            return;
+        }
+        let key = microphones::gain_key(self.microphone.borrow().as_deref()).to_owned();
+        self.learned.borrow_mut().insert(key, None);
+        self.show_noise();
+        self.start_meter();
+    }
+
+    /// Listens to the chosen microphone for a few seconds and learns the room's background noise.
+    fn learn_noise(self: &Rc<Self>) {
+        if self.learning.replace(true) {
+            return;
+        }
+        self.learn.set_sensitive(false);
+        self.learn.set_label("Listening");
+        self.show_forget();
+        self.update();
+        let left = Rc::new(Cell::new(LEARN_SECONDS));
+        let countdown = |this: &Self, left: u32| {
+            say(&this.noise_text, &format!("Listening… keep the room quiet, with no music playing. {left}"), false);
+        };
+        countdown(self, LEARN_SECONDS);
+        let this = self.this.clone();
+        glib::timeout_add_local(Duration::from_secs(1), move || {
+            let Some(this) = this.upgrade() else { return glib::ControlFlow::Break };
+            if !this.learning.get() || left.get() <= 1 {
+                return glib::ControlFlow::Break;
+            }
+            left.set(left.get() - 1);
+            countdown(&this, left.get());
+            glib::ControlFlow::Continue
+        });
+
+        let source = self.microphone.borrow().clone();
+        let key = microphones::gain_key(source.as_deref()).to_owned();
+        let this = self.this.clone();
+        glib::spawn_future_local(async move {
+            let result = gio::spawn_blocking(move || microphones::learn_noise(source.as_deref())).await;
+            let Some(this) = this.upgrade() else { return };
+            this.learning.set(false);
+            this.learn.set_label("Learn");
+            this.learn.set_sensitive(true);
+            this.show_forget();
+            match result {
+                Ok(Ok(Learned::Noise(profile))) => {
+                    this.learned.borrow_mut().insert(key, Some((profile, glib::real_time() / 1000)));
+                    this.show_noise();
+                    this.start_meter();
+                }
+                Ok(Ok(Learned::NotQuiet)) => say(
+                    &this.noise_text,
+                    "Other sounds were heard, such as music or talking. Try again in a quiet moment.",
+                    true,
+                ),
+                Ok(Err(e)) => say(&this.noise_text, &format!("The microphone can’t be heard: {e}"), true),
+                Err(_) => say(&this.noise_text, "The background noise couldn’t be learned.", true),
+            }
+            this.update();
+        });
     }
 
     /// Listens to the chosen microphone for the level meter, for as long as the page is open.
     fn start_meter(&self) {
-        self.meter.replace(Some(Meter::start(self.microphone.borrow().clone())));
+        let noise = self.noise().map(|(profile, _)| profile);
+        self.meter.replace(Some(Meter::start(self.microphone.borrow().clone(), noise)));
         self.level_db.set(METER_FLOOR_DB);
         say(&self.gain_text, GAIN_HINT, false);
         if self.meter_timer.borrow().is_some() {
@@ -705,7 +821,12 @@ impl Preferences {
         }
 
         let fits = self.update_estimate(size);
-        let ready = size.is_some() && performance_ok && eco_ok && self.presets().is_some() && !self.checking_audio.get();
+        let ready = size.is_some()
+            && performance_ok
+            && eco_ok
+            && self.presets().is_some()
+            && !self.checking_audio.get()
+            && !self.learning.get();
         self.save.set_sensitive(ready && fits && !self.saving.get());
     }
 
@@ -793,6 +914,12 @@ impl Preferences {
         let convert = self.audio_changed.get() && self.chosen_audio.borrow().is_some();
         let custom_audio = self.custom_audio.clone();
         let gains: Vec<(String, f64)> = self.gains.borrow().iter().map(|(k, v)| (k.clone(), *v)).collect();
+        let noises: Vec<(String, Option<(Vec<u8>, i64)>)> = self
+            .learned
+            .borrow()
+            .iter()
+            .map(|(k, noise)| (k.clone(), noise.as_ref().map(|(profile, at)| (profile.to_bytes(), *at))))
+            .collect();
         let page = (self.size(), self.performance.values(), self.eco.values(), self.microphone.borrow().clone());
         let chosen_audio = self.chosen_audio.borrow().clone();
         let this = self.this.clone();
@@ -824,6 +951,13 @@ impl Preferences {
                 inventory.save_settings(&settings).map_err(text)?;
                 for (key, gain) in gains {
                     inventory.set_microphone_gain(&key, gain).map_err(text)?;
+                }
+                for (key, noise) in noises {
+                    match noise {
+                        Some((profile, at)) => inventory.set_microphone_noise(&key, &profile, at),
+                        None => inventory.clear_microphone_noise(&key),
+                    }
+                    .map_err(text)?;
                 }
                 if rebuild {
                     inventory.start_run().map_err(text)?;

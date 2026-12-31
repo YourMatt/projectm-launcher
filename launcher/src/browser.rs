@@ -1415,7 +1415,8 @@ impl Browser {
         let scale = self.root.upgrade().map_or(1.0, |root| surface_scale(&root));
         let preset = settings.presets_folder.join(&item.path);
         let gain = self.microphone_gain(&settings);
-        if let Err(e) = player::play(&preset, &item.name, item.favorite.get(), &settings, gain, screen, scale) {
+        let noise = self.microphone_noise(&settings);
+        if let Err(e) = player::play(&preset, &item.name, item.favorite.get(), &settings, gain, noise.as_ref(), screen, scale) {
             eprintln!("projectm-launcher: the player can’t be started: {e}");
             if let Some((details, _)) = self.details.borrow().as_ref() {
                 details.start.set_label("The player can’t be started");
@@ -1630,8 +1631,8 @@ impl Browser {
         }
     }
 
-    /// Takes in saved preferences: the open player gets the new gain, and a new frame rate changes
-    /// the performance levels.
+    /// Takes in saved preferences: the open player gets the new gain and background noise, and a
+    /// new frame rate changes the performance levels.
     fn reload_settings(self: &Rc<Self>) {
         let settings = match self.inventory.borrow().settings() {
             Ok(settings) => settings,
@@ -1640,6 +1641,7 @@ impl Browser {
         let fps_changed = self.settings.borrow().fps != settings.fps;
         if settings.audio_source == AudioSource::Microphone {
             player::set_gain(self.microphone_gain(&settings));
+            player::set_noise(self.microphone_noise(&settings).as_ref());
         }
         self.settings.replace(settings);
         if fps_changed {
@@ -1657,6 +1659,21 @@ impl Browser {
             eprintln!("projectm-launcher: the microphone gain can’t be read: {e}");
             0.0
         })
+    }
+
+    /// The background noise learned for the chosen microphone; none for System audio.
+    fn microphone_noise(&self, settings: &Settings) -> Option<projectm_noise::Profile> {
+        if settings.audio_source != AudioSource::Microphone {
+            return None;
+        }
+        let key = microphones::gain_key(settings.microphone.as_deref());
+        match self.inventory.borrow().microphone_noise(key) {
+            Ok(noise) => noise.and_then(|(profile, _)| projectm_noise::Profile::from_bytes(&profile)),
+            Err(e) => {
+                eprintln!("projectm-launcher: the background noise can’t be read: {e}");
+                None
+            }
+        }
     }
 
     fn save_audio_source(&self, source: AudioSource) {

@@ -1336,8 +1336,13 @@ dependencies = [
  "libpulse-binding",
  "libpulse-simple-binding",
  "projectm-inventory",
+ "projectm-noise",
  "serde_json",
 ]
+
+[[package]]
+name = "projectm-noise"
+version = "0.1.0"
 
 [[package]]
 name = "projectm-player"
@@ -1355,6 +1360,7 @@ dependencies = [
  "pango",
  "pangocairo",
  "projectm",
+ "projectm-noise",
  "sdl2",
  "serde_json",
  "zbus",

@@ -1,10 +1,12 @@
 //! Live audio capture from a PulseAudio source (PipeWire's PulseAudio interface), on its own
-//! thread. Samples are handed to the render loop through a small shared buffer.
+//! thread. Samples are handed to the render loop through a small shared buffer, after any learned
+//! background noise has been taken out (see projectm-noise).
 
 use libpulse_binding::def::BufferAttr;
 use libpulse_binding::sample::{Format, Spec};
 use libpulse_binding::stream::Direction;
 use libpulse_simple_binding::Simple;
+use projectm_noise::{Profile, Reducer};
 use std::sync::{Arc, Mutex};
 
 pub const RATE: u32 = 44_100;
@@ -19,6 +21,7 @@ const MAX_BUFFERED: usize = RATE as usize / 2 * CHANNELS as usize;
 pub struct Shared {
     samples: Arc<Mutex<Vec<f32>>>,
     error: Arc<Mutex<Option<String>>>,
+    noise: Arc<Mutex<Option<Reducer>>>,
 }
 
 impl Shared {
@@ -29,11 +32,20 @@ impl Shared {
     pub fn error(&self) -> Option<String> {
         self.error.lock().ok().and_then(|e| e.clone())
     }
+
+    /// Takes this background noise out of the sound from now on; `None` stops.
+    pub fn set_noise(&self, profile: Option<&Profile>) {
+        if let Ok(mut noise) = self.noise.lock() {
+            *noise = profile.map(|p| Reducer::new(p, CHANNELS as usize));
+        }
+    }
 }
 
-/// Starts capturing from `source` (a PulseAudio source name; `None` = the default source).
-pub fn start(source: Option<String>) -> Shared {
+/// Starts capturing from `source` (a PulseAudio source name; `None` = the default source), taking
+/// out `noise` if given.
+pub fn start(source: Option<String>, noise: Option<&Profile>) -> Shared {
     let shared = Shared::default();
+    shared.set_noise(noise);
     let s = shared.clone();
     std::thread::Builder::new()
         .name("audio-capture".into())
@@ -55,7 +67,10 @@ fn capture(source: Option<&str>, shared: &Shared) -> Result<(), String> {
     let mut buf = vec![0u8; bytes as usize];
     loop {
         pa.read(&mut buf).map_err(|e| format!("audio read: {e}"))?;
-        let frames = buf.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+        let mut frames: Vec<f32> = buf.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+        if let Some(reducer) = shared.noise.lock().unwrap().as_mut() {
+            frames = reducer.process(&frames);
+        }
         let mut s = shared.samples.lock().unwrap();
         s.extend(frames);
         if s.len() > MAX_BUFFERED {

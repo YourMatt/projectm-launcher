@@ -5,6 +5,7 @@
 //!   title <name>      the name shown with the controls
 //!   favorite on|off   whether the heart is filled
 //!   gain <dB>         microphone gain, applied to the samples before projectM
+//!   noise <hex>|off   background noise to take out of the sound (a projectm-noise profile)
 //!   quit              close the player
 //! Standard output carries one JSON event per line (started, first_frame, preset_loaded,
 //! preset_failed, stats, paused, resumed, inhibit, window, tap, favorite, eco, performance, closed).
@@ -59,6 +60,9 @@ struct Args {
     /// Gain in dB applied to the captured samples before projectM (for a microphone)
     #[arg(long, default_value_t = 0.0, allow_negative_numbers = true)]
     gain: f32,
+    /// Background noise to take out of the captured sound, as a projectm-noise profile in hex
+    #[arg(long, value_parser = parse_noise)]
+    noise: Option<projectm_noise::Profile>,
     /// Target frame rate
     #[arg(long, default_value_t = 30)]
     fps: u32,
@@ -126,6 +130,10 @@ const FADE_SECONDS: f64 = 0.3;
 /// The sample multiplier for a gain in dB.
 fn gain_factor(db: f32) -> f32 {
     10f32.powf(db / 20.0)
+}
+
+fn parse_noise(s: &str) -> Result<projectm_noise::Profile, String> {
+    projectm_noise::Profile::from_hex(s).ok_or_else(|| "not a noise profile".into())
 }
 
 fn parse_size(s: &str) -> Result<(usize, usize), String> {
@@ -323,11 +331,11 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
         "preset": args.preset, "libprojectm": projectm::version(), "video_driver": video.current_video_driver(),
         "displays": displays, "display": display, "drawable": [drawable.0, drawable.1],
         "render_size": [rsize.0, rsize.1], "ui_scale": ui_scale, "display_dpi": dpi, "fps": perf.fps, "eco": eco,
-        "source": args.source.as_deref().unwrap_or("(default)"),
+        "source": args.source.as_deref().unwrap_or("(default)"), "noise": args.noise.is_some(),
         "gl": unsafe { gl.get_parameter_string(glow::RENDERER) },
     }));
 
-    let audio = audio::start(args.source.clone());
+    let audio = audio::start(args.source.clone(), args.noise.as_ref());
     let mut gain = gain_factor(args.gain);
     let (cmd_tx, cmd_rx) = mpsc::channel::<String>();
     std::thread::Builder::new()
@@ -469,6 +477,14 @@ fn run(args: &Args, ev: &mut Events) -> Result<u8, String> {
                 match db.trim().parse::<f32>() {
                     Ok(db) => gain = gain_factor(db),
                     Err(_) => ev.emit("error", json!({ "message": format!("bad gain: {db}") })),
+                }
+            } else if let Some(noise) = line.strip_prefix("noise ") {
+                match noise.trim() {
+                    "off" => audio.set_noise(None),
+                    hex => match projectm_noise::Profile::from_hex(hex) {
+                        Some(profile) => audio.set_noise(Some(&profile)),
+                        None => ev.emit("error", json!({ "message": "bad noise profile" })),
+                    },
                 }
             } else if let Some(title) = line.strip_prefix("title ") {
                 overlay.set_title(title.trim().to_string());

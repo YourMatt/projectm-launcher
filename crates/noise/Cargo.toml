@@ -1,0 +1,8 @@
+[package]
+name = "projectm-noise"
+description = "Removing steady background noise (fans, hum) from microphone sound: learning its profile and taking it out"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]

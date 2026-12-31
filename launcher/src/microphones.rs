@@ -1,9 +1,11 @@
-//! The microphones that can be chosen, and a level meter for one of them.
+//! The microphones that can be chosen, a level meter for one of them, and listening to a quiet
+//! room to learn its background noise.
 
 use libpulse_binding::def::BufferAttr;
 use libpulse_binding::sample::{Format, Spec};
 use libpulse_binding::stream::Direction;
 use libpulse_simple_binding::Simple;
+use projectm_noise::{Profile, Reducer};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -15,6 +17,14 @@ pub const DEFAULT_INPUT: &str = "@DEFAULT_SOURCE@";
 pub const METER_FLOOR_DB: f64 = -50.0;
 /// Below this the microphone picks up too little.
 pub const QUIET_DB: f64 = -30.0;
+/// How long the room is listened to, to learn its background noise.
+pub const LEARN_SECONDS: u32 = 5;
+/// If something stood out from the learned noise in more than this share of the time listened
+/// (music, talking, a door), the room wasn't quiet and nothing is kept. A quiet room measured
+/// 0.2%, one with a few sounds 11% and music 33%. Loudness alone says nothing: this tablet's
+/// microphone hears its quiet room above full scale.
+const MOST_UNSTEADY: f32 = 0.10;
+const RATE: u32 = 44_100;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Microphone {
@@ -79,8 +89,9 @@ pub struct Meter {
 }
 
 impl Meter {
-    /// `source` is a PulseAudio source name; `None` for the default input.
-    pub fn start(source: Option<String>) -> Self {
+    /// `source` is a PulseAudio source name; `None` for the default input. `noise` is taken out
+    /// first, as the player would.
+    pub fn start(source: Option<String>, noise: Option<Profile>) -> Self {
         let meter = Self {
             stop: Arc::default(),
             peak: Arc::default(),
@@ -88,7 +99,15 @@ impl Meter {
         };
         let (stop, peak, error) = (meter.stop.clone(), meter.peak.clone(), meter.error.clone());
         let started = std::thread::Builder::new().name("level-meter".into()).spawn(move || {
-            if let Err(e) = listen(source.as_deref(), &stop, &peak) {
+            let mut reducer = noise.map(|profile| Reducer::new(&profile, 1));
+            if let Err(e) = listen(source.as_deref(), &stop, &mut |samples| {
+                let samples = match reducer.as_mut() {
+                    Some(reducer) => reducer.process(samples),
+                    None => samples.to_vec(),
+                };
+                let loudest = samples.iter().map(|s| s.abs()).filter(|s| s.is_finite()).fold(0.0f32, f32::max);
+                peak.fetch_max(loudest.to_bits(), Ordering::Relaxed);
+            }) {
                 *error.lock().unwrap_or_else(|e| e.into_inner()) = Some(e);
             }
         });
@@ -115,24 +134,50 @@ impl Drop for Meter {
     }
 }
 
-fn listen(source: Option<&str>, stop: &AtomicBool, peak: &AtomicU32) -> Result<(), String> {
+/// Hands mono samples from the microphone to `take`, in chunks of about 12 ms, until `stop`.
+fn listen(source: Option<&str>, stop: &AtomicBool, take: &mut dyn FnMut(&[f32])) -> Result<(), String> {
     const FRAMES: u32 = 512;
-    let spec = Spec { format: Format::F32le, channels: 1, rate: 44_100 };
+    let spec = Spec { format: Format::F32le, channels: 1, rate: RATE };
     let bytes = FRAMES * 4;
     let attr = BufferAttr { maxlength: u32::MAX, tlength: u32::MAX, prebuf: u32::MAX, minreq: u32::MAX, fragsize: bytes };
     let pa = Simple::new(None, "ProjectM Launcher", Direction::Record, source, "Level meter", &spec, None, Some(&attr))
         .map_err(|e| format!("{e}"))?;
     let mut buf = vec![0u8; bytes as usize];
+    let mut samples = Vec::with_capacity(FRAMES as usize);
     while !stop.load(Ordering::Relaxed) {
         pa.read(&mut buf).map_err(|e| format!("{e}"))?;
-        let loudest = buf
-            .chunks_exact(4)
-            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]).abs())
-            .filter(|s| s.is_finite())
-            .fold(0.0f32, f32::max);
-        peak.fetch_max(loudest.to_bits(), Ordering::Relaxed);
+        samples.clear();
+        samples.extend(buf.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])));
+        take(&samples);
     }
     Ok(())
+}
+
+/// What listening to the room found.
+#[derive(Debug)]
+pub enum Learned {
+    Noise(Profile),
+    /// Not steady enough for background noise: music, talking or other sounds.
+    NotQuiet,
+}
+
+/// Listens to `source` for [`LEARN_SECONDS`] and learns its background noise. Blocks meanwhile.
+pub fn learn_noise(source: Option<&str>) -> Result<Learned, String> {
+    let wanted = (RATE * LEARN_SECONDS) as usize;
+    let mut heard = Vec::with_capacity(wanted);
+    let stop = AtomicBool::new(false);
+    listen(source, &stop, &mut |samples| {
+        heard.extend_from_slice(samples);
+        if heard.len() >= wanted {
+            stop.store(true, Ordering::Relaxed);
+        }
+    })?;
+    judge(&heard)
+}
+
+fn judge(heard: &[f32]) -> Result<Learned, String> {
+    let profile = Profile::learn(heard).ok_or("too little was heard")?;
+    Ok(if profile.unsteady(heard) > MOST_UNSTEADY { Learned::NotQuiet } else { Learned::Noise(profile) })
 }
 
 #[cfg(test)]
@@ -166,5 +211,21 @@ mod tests {
         assert_eq!(gain_factor(0.0), 1.0);
         assert_eq!(gain_key(None), DEFAULT_INPUT);
         assert_eq!(gain_key(Some("usb_mic")), "usb_mic");
+    }
+
+    #[test]
+    fn music_isnt_taken_for_background_noise() {
+        // However loud, a steady hum is background noise.
+        let hum: Vec<f32> = (0..44_100).map(|i| (i as f32 * 0.07).sin() * 0.9).collect();
+        assert!(matches!(judge(&hum), Ok(Learned::Noise(_))));
+        // Sounds that come and go aren't, however quiet.
+        let music: Vec<f32> = (0..44_100 * 2)
+            .map(|i| {
+                let hz = 300.0 + 200.0 * ((i / 4_410) % 16) as f32;
+                (std::f32::consts::TAU * hz * i as f32 / 44_100.0).sin() * 0.05
+            })
+            .collect();
+        assert!(matches!(judge(&music), Ok(Learned::NotQuiet)));
+        assert!(judge(&[0.0; 100]).is_err());
     }
 }
